@@ -367,8 +367,10 @@ herd_codex_deny_check() {                                            # ROOT [REF
   herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line:"
   while IFS= read -r e; do
     herd_log "  $e"
-    if [[ "$e" =~ $re ]]; then
-      inner="${BASH_REMATCH[1]}"; inner="${inner%:\*}"
+    local probe="$e"
+    case "$probe" in 'Bash('*':*)') probe="${probe%:\*)})" ;; esac   # drop a trailing :* first
+    if [[ "$probe" =~ $re ]]; then
+      inner="${BASH_REMATCH[1]}"
       read -ra words <<<"$inner"
       local pat=""
       for w in "${words[@]}"; do pat+="${pat:+,}\"$w\""; done
