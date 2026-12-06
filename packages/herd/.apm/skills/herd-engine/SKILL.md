@@ -173,7 +173,7 @@ absent fields fall back to engine defaults and sequential behavior. `version` mu
 | `reviewStandards` | `review-standards.default.md` | The review bar. |
 | `securityStandards` | `security-standards.default.md` | The security-audit bar. |
 | `auditMaxSlices` | `5` | How many slice subagents (8 files each) one audit may dispatch to read files whole. Higher: deeper and dearer. Files past the budget are judged from their diff and listed as `over budget`; auth, policy, migration and entry-point files are never dropped. |
-| `disallowedTools` | `["Bash(git push)", "Bash(git push:*)"]` | Extra `--disallowedTools` for workers. On Codex they are listed in every brief, and the launch requires a tracked `.codex/rules/*.rules` file. |
+| `disallowedTools` | `["Bash(git push)", "Bash(git push:*)"]` | Extra `--disallowedTools` for workers. On Codex they are listed in every brief, and, only when the repo's list is non-empty, the launch requires a tracked `.codex/rules/*.rules` file. Push is blocked by the launcher's push guard, not by these entries. |
 | `planStyle` | none | Optional output style appended to plan workers' system prompt. On Codex it is written into the plan brief. |
 
 ## Rules

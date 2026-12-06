@@ -26,6 +26,16 @@ assert_exit 2 env HERD_AGENT=codex "$R" "$d/e1.tmpl.md"
 assert_exit 0 env HERD_AGENT=claude "$R" "$d/e1.tmpl.md"
 for e in e2 e3 e4; do for a in claude codex; do assert_exit 2 env HERD_AGENT="$a" "$R" "$d/$e.tmpl.md"; done; done
 assert_contains "$(HERD_AGENT=codex "$R" "$d/e1.tmpl.md" 2>&1 || true)" "nofile" "the error names the block"
+# near-miss markers are errors for every agent
+mal=('<!-- agent:Foo -->' ' <!-- agent:tail -->' '<!-- agent:tail --> ' $'<!-- agent:tail -->\r' '<!-- /agent:tail  -->')
+for i in "${!mal[@]}"; do
+  printf 'a\n%s\nb\n' "${mal[$i]}" > "$d/m$i.tmpl.md"
+  for a in claude codex; do
+    assert_exit 2 env HERD_AGENT="$a" "$R" "$d/m$i.tmpl.md"
+    assert_contains "$(HERD_AGENT="$a" "$R" "$d/m$i.tmpl.md" 2>&1 >/dev/null || true)" "malformed" "malformed marker $i ($a)"
+  done
+done
+assert_exit 2 env HERD_AGENT=Bad_Name "$R" "$d/plain.tmpl.md"
 # --- every block used by the herd templates has a Codex fragment, and nothing else is there
 used="$(grep -ohE '^<!-- agent:[a-z][a-z0-9-]* -->$' "$HERD"/templates/*.tmpl.md | sed -E 's/^<!-- agent:(.*) -->$/\1/' | sort -u | tr '\n' ' ' || true)"
 have="$({ cd "$HERD/templates/agents/codex" 2>/dev/null && ls | sed 's/\.md$//' | sort | tr '\n' ' '; } || true)"
@@ -110,13 +120,15 @@ no_banned "$o" "codex orchestrator via launch.sh"
 assert_contains "$o" '(`codex default`)' "unpinned models print 'codex default'"
 assert_contains "$o" "300000" "stretch length (HERD_CODEX_WAIT_MS) rendered by launch.sh"
 # resume re-renders with the run's agent, whatever the environment says
-cd "$r"; "$HERD/scripts/launch.sh" --resume sample-feature >/dev/null 2>&1 || true
+rm -f "$run/orchestrator.md"; cd "$r"
+assert_exit 0 "$HERD/scripts/launch.sh" --resume sample-feature
 no_banned "$(cat "$run/orchestrator.md")" "codex orchestrator after resume"
 r2="$(make_repo)"; cd "$r2"
 "$HERD/scripts/launch.sh" docs/superpowers/plans/2026-09-04-sample-feature-phase-1-shell.md >/dev/null 2>&1 || true
 run2="$r2/.claude/herd-runs/sample-feature"
 jq 'del(.agent)' "$run2/run.json" > "$run2/run.json.t" && mv "$run2/run.json.t" "$run2/run.json"
-HERD_AGENT=codex "$HERD/scripts/launch.sh" --resume sample-feature >/dev/null 2>&1 || true
+rm -f "$run2/orchestrator.md"
+assert_exit 0 env HERD_AGENT=codex "$HERD/scripts/launch.sh" --resume sample-feature
 assert_contains "$(cat "$run2/orchestrator.md")" "run_in_background" "a ledger without .agent resumes as Claude even with HERD_AGENT=codex in the environment"
 cd "$TESTS_DIR"
 # --- Task 6: engine skill and prompt docs
