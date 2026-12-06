@@ -107,7 +107,7 @@ a full id and its on-screen name (`Opus 5.5`) match.
 
 `--agent claude|codex` picks the agent CLI for every session of the run. The default is
 `claude`. The choice is pinned in the ledger as `.agent` at launch, and `--resume` refuses
-the flag; a resumed run keeps its agent whatever `HERD_AGENT` holds in the environment.
+the flag; a resumed run keeps its agent: the ledger decides.
 
 Templates carry the Claude text inline. Lines that differ for Codex sit between
 `<!-- agent:NAME -->` and `<!-- /agent:NAME -->` markers, each alone on its line; a Codex
@@ -118,8 +118,7 @@ On Codex:
 - There are no model defaults. A model flag you do not pass leaves the model unpinned, and
   briefs and the orchestrator file print `codex default`.
 - There is no model-mismatch gate: the sentinel's model is not compared to a pinned one.
-- Waits run in foreground stretches of `HERD_CODEX_WAIT_MS` (default 300000 ms) instead of
-  background waits.
+- Waits run in foreground stretches of a fixed 300000 ms instead of background waits.
 - The orchestrator's screen recovery table is Provisional.
 - The whole path is unverified until the spec's live checklist has been run on a machine
   with a `codex` binary.
