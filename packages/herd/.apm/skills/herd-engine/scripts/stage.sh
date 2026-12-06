@@ -171,12 +171,12 @@ case "$CMD" in
     if [ -f "$done_f" ]; then
       model_line="$(head -1 "$done_f")"
       if herd_model_gate_enabled; then
-      lc_line="$(printf '%s' "$model_line" | tr '[:upper:]' '[:lower:]')"   # sentinel may echo the on-screen "Sonnet 4.5"
-      lc_want="$(herd_model_family "$want")"                             # full id claude-opus-5-5 -> opus
-      case "$lc_line" in
-        model:*"$lc_want"*) ;;
-        *) do_fail "$kind-$n:model-mismatch" "sentinel says '$model_line', expected $want"; echo "FAILED model-mismatch: $model_line"; exit 2 ;;
-      esac
+        lc_line="$(printf '%s' "$model_line" | tr '[:upper:]' '[:lower:]')"   # sentinel may echo the on-screen "Sonnet 4.5"
+        lc_want="$(herd_model_family "$want")"                             # full id claude-opus-5-5 -> opus
+        case "$lc_line" in
+          model:*"$lc_want"*) ;;
+          *) do_fail "$kind-$n:model-mismatch" "sentinel says '$model_line', expected $want"; echo "FAILED model-mismatch: $model_line"; exit 2 ;;
+        esac
       fi
       # A clean audit is only as good as its record of what was read: without a complete,
       # self-consistent Coverage record `no findings` is unverifiable, so the stage is not finished.

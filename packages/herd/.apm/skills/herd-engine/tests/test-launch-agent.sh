@@ -10,6 +10,8 @@ r="$(make_repo)"; cd "$r"
 out="$(L --dry-run "$plan" 2>&1)"
 assert_not_contains "$out" "agent=" "claude dry-run does not mention the agent"
 assert_exit 1 "$HERD/scripts/launch.sh" --dry-run --agent gemini "$plan"
+msg="$( (L --dry-run --agent gemini "$plan" 2>&1) || true )"
+assert_contains "$msg" "invalid agent 'gemini' (claude or codex)" "unknown agent is named"
 assert_exit 1 "$HERD/scripts/launch.sh" --dry-run "$plan" --agent
 
 # ---- codex dry-run

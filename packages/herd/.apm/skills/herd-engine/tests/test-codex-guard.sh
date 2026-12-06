@@ -26,6 +26,15 @@ assert_eq "$c" 0 "a repo with no remote has nothing to block"
 herd_push_block "$(mktemp -d "${TMPDIR:-/tmp}/herd-nogit.XXXXXX")" s9 2>/dev/null && c=0 || c=$?
 assert_eq "$([ "$c" -ne 0 ] && echo fail)" fail "a directory that is not a worktree reports failure"
 
+# a pushurl already in the shared config must not let a push land
+rs="$(make_repo)"; bs="$(mktemp -d "${TMPDIR:-/tmp}/herd-bare.XXXXXX")"; git init -q --bare "$bs"
+git -C "$rs" remote add origin "$bs"; git -C "$rs" remote set-url --push origin "$bs"
+wts="$rs/.claude/worktrees/s2"; git -C "$rs" worktree add -q -b feat/s2 "$wts" dev
+herd_push_block "$wts" s2 2>/dev/null && c=0 || c=$?
+assert_eq "$([ "$c" -ne 0 ] && echo fail)" fail "a shared pushurl makes the block fail closed"
+# git pushes to every pushurl, so a shared one cannot be overridden from the worktree: the
+# only safe outcome is refusing (launch then dies); the push itself is not made here.
+
 # ---- disallowedTools
 rd="$(make_repo)"
 assert_exit 0 herd_codex_deny_check "$rd"

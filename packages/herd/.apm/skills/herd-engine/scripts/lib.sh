@@ -41,7 +41,7 @@ HERD_DEFAULT_ORCHESTRATOR_MODEL=fable
 HERD_DEFAULT_PLAN_MODEL=sonnet
 HERD_DEFAULT_REVIEW_MODEL=sonnet
 
-# A claude --model value: an alias (fable, opus, sonnet, haiku) or a full id (claude-opus-5-5).
+# A model value: for claude an alias (fable, opus, sonnet, haiku) or a full id (claude-opus-5-5).
 # Strict on purpose: herdr types the value into a shell pane, and a leading alphanumeric stops
 # `--worker-model --slug x` from swallowing the next flag.
 herd_validate_model() {                                              # FLAG VALUE
@@ -293,7 +293,7 @@ herd_pane_wait_prompt() {                                            # PANE [TIM
 
 # Start an agent session in PANE. Waits for the shell prompt first (herd_pane_wait_prompt) and
 # retries, because a fresh pane's shell needs a moment.
-# herd_agent_start NAME PANE -- <claude args...>
+# herd_agent_start NAME PANE -- <agent args...>
 herd_agent_start() {
   local name="$1" pane="$2"; shift 2
   [ "${1:-}" = "--" ] && shift
@@ -350,6 +350,10 @@ herd_push_block() {                                                  # WORKTREE 
     [ -n "$name" ] || continue
     git -C "$wt" config --worktree --replace-all "remote.$name.pushurl" "herd-push-blocked://run-$slug" \
       || { herd_log "push block: cannot block remote $name in $wt"; return 1; }
+    # Fail closed: a pushurl already in the shared config would be pushed to as well, so the
+    # worktree value must be the only one git sees.
+    [ "$(git -C "$wt" config --get-all "remote.$name.pushurl")" = "herd-push-blocked://run-$slug" ] \
+      || { herd_log "push block: remote $name has another pushurl in the shared config; cannot block it"; return 1; }
   done < <(git -C "$wt" remote)
   return 0
 }
