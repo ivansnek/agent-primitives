@@ -47,6 +47,11 @@ git -C "$wt" config --worktree --unset remote.origin.pushurl
 assert_contains "$(cat "$FAKE_HERDR_LOG")" "agent start sample-feature-orch --kind codex --pane wT:p2 --timeout 120000 -- $BYPASS" "resume starts a codex orchestrator"
 assert_eq "$(git -C "$wt" config --get remote.origin.pushurl)" "herd-push-blocked://run-sample-feature" "resume re-installs the push block"
 
+# ---- claude report has no blank lines (byte-identical to before the flag)
+r4="$(make_repo)"; cd "$r4"; out="$(L "$plan" 2>&1)"
+assert_eq "$(printf '%s\n' "$out" | grep -c '^$')" 0 "claude report has no blank line"
+assert_not_contains "$out" "push          " "claude report has no push line"
+
 # ---- a ledger from before the flag is a claude run
 r2="$(make_repo)"; cd "$r2"; L "$plan" >/dev/null 2>&1; run2="$r2/.claude/herd-runs/sample-feature"
 assert_eq "$(jq -r .agent "$run2/run.json")" claude "a claude launch pins claude"
