@@ -30,4 +30,39 @@ assert_contains "$(HERD_AGENT=codex "$R" "$d/e1.tmpl.md" 2>&1 || true)" "nofile"
 used="$(grep -ohE '^<!-- agent:[a-z][a-z0-9-]* -->$' "$HERD"/templates/*.tmpl.md | sed -E 's/^<!-- agent:(.*) -->$/\1/' | sort -u | tr '\n' ' ' || true)"
 have="$({ cd "$HERD/templates/agents/codex" 2>/dev/null && ls | sed 's/\.md$//' | sort | tr '\n' ' '; } || true)"
 assert_eq "$have" "$used" "templates/agents/codex holds exactly one fragment per block name"
+# --- plan brief and execution rules on Codex
+CODEX_BANNED=("Skill tool" "Agent tool" "caveman:caveman" "Claude banner" "system prompt" "Remote Control" "run_in_background" "<!-- agent:" "<!-- /agent:" "{{")
+no_banned() { local text="$1" what="$2" b; for b in "${CODEX_BANNED[@]}"; do assert_not_contains "$text" "$b" "$what: no '$b'"; done; }
+cx() { HERD_AGENT=codex fx_render "$1"; }
+plan="$(cx plan-linear)"; sdd="$(cx plan-subagent)"
+no_banned "$plan" "codex linear plan brief"; no_banned "$sdd" "codex subagent plan brief"
+assert_contains "$plan" 'model: <your model id if you can tell, otherwise unknown>' "codex sentinel model line"
+assert_not_contains "$plan" "model-mismatch" "codex plan brief has no mismatch stop"
+assert_contains "$plan" '   - `Bash(pnpm db:reset)`' "codex plan brief lists the repo's forbidden commands"
+assert_contains "$plan" "Repo style: terse & plain" "codex plan brief carries planStyle, & literal"
+assert_contains "$plan" "re-read this brief" "codex plan brief survives compaction by re-reading"
+assert_contains "$plan" "superpowers:executing-plans" "skill named, no tool named"
+assert_contains "$plan" "Do NOT dispatch a subagent for any task" "codex linear rule kept"
+assert_contains "$plan" "Compress your prose, never an artifact" "inline style rules kept"
+assert_contains "$sdd" "superpowers:subagent-driven-development" "codex subagent mode names the skill"
+assert_contains "$sdd" "reason: no subagent tool in this Codex session" "codex subagent mode has a no-tool fallback"
+assert_not_contains "$sdd" "isolation: worktree" "codex subagent rule names no Claude parameter"
+# through stage.sh, on a real Codex run (needs plan 1)
+use_fake_herdr; export HERD_POLL_SECONDS=0
+r="$(make_repo)"; cd "$r"; mkdir -p .codex/rules; printf '# rules\n' > .codex/rules/herd.rules
+git add .codex && git -c user.email=t@t -c user.name=t commit -q -m rules
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"],"planStyle":"line one\\nline `two` & more"}\n' > .claude/herd.config.json
+"$HERD/scripts/launch.sh" --agent codex docs/superpowers/plans/2026-09-04-sample-feature-phase-1-shell.md >/dev/null 2>&1 || true
+run="$r/.claude/herd-runs/sample-feature"
+brief="$(cat "$("$HERD/scripts/stage.sh" "$run" spawn-plan 1)")"
+no_banned "$brief" "codex plan brief via stage.sh"
+assert_contains "$brief" '`codex default`' "unpinned model prints 'codex default'"
+assert_not_contains "$(printf '%s\n' "$brief" | grep -v '^ *```' || true)" '``' "no empty backticks for an unpinned model (code fences aside)"
+assert_contains "$brief" 'line `two` & more' "multi-line planStyle rendered literally"
+printf '{"version":1}\n' > .claude/herd.config.json
+"$HERD/scripts/stage.sh" "$run" finish-agent sample-feature-plan-1 >/dev/null 2>&1 || true
+brief="$(cat "$("$HERD/scripts/stage.sh" "$run" spawn-plan 1)")"
+assert_contains "$brief" "none configured for this repo" "empty deny list reads as none"
+assert_contains "$brief" "Repo style: none configured" "no planStyle reads as none"
+cd "$TESTS_DIR"
 finish

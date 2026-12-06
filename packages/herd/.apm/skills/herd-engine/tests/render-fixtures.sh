@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced after assert.sh (uses $HERD). Fixed-argument renderings of every template.
 FX_NAMES=(plan-linear plan-subagent execution-linear execution-subagent review audit orchestrator)
-_fx_common=(SLUG=s N=1 TOTAL=2 PLAN_TITLE="Sample — Phase 1" WORKTREE=/wt BRANCH=feat/s BASE=dev MODEL=sonnet SENTINEL_DONE=/run/plan-1.done SENTINEL_FAILED=/run/plan-1.failed)
+_fx_common=(SLUG=s N=1 TOTAL=2 PLAN_TITLE="Sample — Phase 1" WORKTREE=/wt BRANCH=feat/s BASE=dev MODEL=sonnet SENTINEL_DONE=/run/plan-1.done SENTINEL_FAILED=/run/plan-1.failed
+  DENY_LIST=$'   - `Bash(pnpm db:reset)`\n   - `Bash(supabase db:*)`' PLAN_STYLE='terse & plain')
 _fx_rules() { "$HERD/scripts/render.sh" "$HERD/templates/execution-$1.tmpl.md" WORKTREE=/wt BRANCH=feat/s; }
 _fx_plan() { "$HERD/scripts/render.sh" "$HERD/templates/plan-brief.tmpl.md" "${_fx_common[@]}" PLAN_PATH=/wt/docs/p.md PLAN_BASENAME=p EXECUTION="$1" EXECUTION_RULES="$(_fx_rules "$1")"; }
 fx_render() {

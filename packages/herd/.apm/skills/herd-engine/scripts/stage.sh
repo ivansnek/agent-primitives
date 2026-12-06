@@ -58,28 +58,30 @@ start_worker() {             # IDX KIND PANE [leading agent args...]
 
 render_brief() {             # N KIND -> prints brief path
   local n="$1" kind="$2" i; i="$(idx "$n")"
-  local plan_path title out rules standards verify; plan_path="$(L ".plans[$i].path")"; title="$(L ".plans[$i].title")"
+  local plan_path title out rules standards verify deny style; plan_path="$(L ".plans[$i].path")"; title="$(L ".plans[$i].title")"
   out="$(sentinel "$n" "$kind").brief.md"
+  deny="$(herd_brief_deny_text "$ROOT_REPO")"
   if [ "$kind" = plan ]; then
     rules="$(herd_execution_rules "$EXECUTION" "$WT" "$BRANCH")" || herd_die "could not render the $EXECUTION execution rules"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/plan-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+    style="$(herd_plan_style "$ROOT_REPO")"; [ -n "$style" ] || style="none configured"
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/plan-brief.tmpl.md" DENY_LIST="$deny" PLAN_STYLE="$style" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
       PLAN_PATH="$plan_path" PLAN_TITLE="$title" PLAN_BASENAME="$(basename "$plan_path" .md)" \
-      WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" plan)" \
+      WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" plan)")" \
       EXECUTION="$EXECUTION" EXECUTION_RULES="$rules" \
       SENTINEL_DONE="$(sentinel "$n" plan).done" SENTINEL_FAILED="$(sentinel "$n" plan).failed" > "$out"
   elif [ "$kind" = audit ]; then
     # resolved here, not inline: a failing $( ) inside render.sh's arguments is ignored and
     # would render the brief with an empty standards path
     standards="$(herd_security_standards "$ROOT_REPO")"; verify="$(herd_verify_text "$ROOT_REPO" "$BASE")"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/audit-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
-      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" audit)" \
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/audit-brief.tmpl.md" DENY_LIST="$deny" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" audit)")" \
       RANGE="$(L ".plans[$i].audit.head_before")..HEAD" STANDARDS="$standards" VERIFY="$verify" \
       MAX_SLICES="$(herd_audit_max_slices "$ROOT_REPO")" FINDINGS="$(sentinel "$n" audit).findings.md" \
       SENTINEL_DONE="$(sentinel "$n" audit).done" SENTINEL_FAILED="$(sentinel "$n" audit).failed" > "$out"
   else
     standards="$(herd_review_standards "$ROOT_REPO")"; verify="$(herd_verify_text "$ROOT_REPO" "$BASE")"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/review-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
-      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" review)" \
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/review-brief.tmpl.md" DENY_LIST="$deny" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" review)")" \
       RANGE="$(L ".plans[$i].review.head_before")..HEAD" STANDARDS="$standards" VERIFY="$verify" \
       FINDINGS="$(sentinel "$n" review).findings.md" AUDIT_FINDINGS="$(sentinel "$n" audit).findings.md" \
       SENTINEL_DONE="$(sentinel "$n" review).done" SENTINEL_FAILED="$(sentinel "$n" review).failed" > "$out"

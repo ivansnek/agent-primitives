@@ -360,6 +360,15 @@ herd_push_block() {                                                  # WORKTREE 
 
 herd_codex_deny_list() { herd_config_array "$1" .disallowedTools; }  # ROOT -> one entry per line
 
+# The repo's forbidden commands as the Codex plan brief lists them (a Codex session has no tool
+# policy of its own); empty for claude, whose session enforces them.
+herd_brief_deny_text() {                                             # ROOT -> lines or ""
+  [ "$HERD_AGENT" = codex ] || return 0
+  local entries e; entries="$(herd_codex_deny_list "$1")"
+  if [ -z "$entries" ]; then printf '   - none configured for this repo\n'; return 0; fi
+  while IFS= read -r e; do printf '   - `%s`\n' "$e"; done <<<"$entries"
+}
+
 # Refuse to launch codex when the repo denies tools but no committed *.rules file backs them.
 herd_codex_deny_check() {                                            # ROOT [REF]
   local root="$1" ref="${2:-HEAD}" entries e inner
