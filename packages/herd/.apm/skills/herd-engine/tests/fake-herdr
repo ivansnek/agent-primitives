@@ -37,13 +37,20 @@ case "${1:-} ${2:-}" in
     if [ -f "$FAKE_HERDR_STATE/stall" ]; then
       echo '{"error":{"code":"agent_prompt_stalled","message":"agent prompt produced no observed state change within 5000 ms"}}' >&2; exit 1
     fi
+    if [ -f "$FAKE_HERDR_STATE/wait-timeout" ]; then
+      echo '{"error":{"code":"timeout","message":"timed out waiting for agent status"},"id":"cli:agent:wait"}' >&2; exit 1
+    fi
     echo '{"result":{"agent":{"agent_status":"idle"}}}' ;;
   "agent start")
     if [ -f "$FAKE_HERDR_STATE/agent-start-fails" ]; then
       echo '{"error":{"code":"fake_agent_start_failed","message":"pane is not ready"}}' >&2; exit 1
     fi
     echo '{"result":{"agent":{"agent_status":"idle"}}}' ;;
-  "agent wait") echo '{"result":{"agent":{"agent_status":"idle"}}}' ;;
+  "agent wait")
+    if [ -f "$FAKE_HERDR_STATE/wait-timeout" ]; then
+      echo '{"error":{"code":"timeout","message":"timed out waiting for agent status"},"id":"cli:agent:wait"}' >&2; exit 1
+    fi
+    echo '{"result":{"agent":{"agent_status":"idle"}}}' ;;
   "agent read") cat "$FAKE_HERDR_STATE/screen.txt" 2>/dev/null || true ;;
   "workspace create") echo '{"id":"t","result":{"type":"workspace_created","workspace":{"workspace_id":"wL"},"tab":{"tab_id":"wL:t1"},"root_pane":{"pane_id":"wL:p1"}}}' ;;
   *) echo '{"result":{}}' ;;

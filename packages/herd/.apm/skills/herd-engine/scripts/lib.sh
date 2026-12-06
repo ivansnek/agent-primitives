@@ -257,6 +257,7 @@ herd_agent_session_id() {                                            # NAME -> c
 # The pane's interactive shell prompt. `herdr agent start` TYPES its command into the pane and
 # documents that the pane must already be at that prompt. Override if the prompt is not zsh's `❯`.
 HERD_SHELL_PROMPT="${HERD_SHELL_PROMPT:-❯}"
+HERD_CODEX_WAIT_MS=300000
 
 # Block until PANE is at an interactive shell prompt, ready to be typed into. Two signals, because
 # neither alone is sufficient:
@@ -430,7 +431,13 @@ herd_agent_exit() {                                                  # NAME -> 0
   return 1
 }
 
-# -> SETTLED <status> (0) | GONE (4) | STALLED (7) | WAIT-ERROR (5)
+# True when the captured herdr stderr FILE is a wait timeout on a codex run.
+# [verify] agent prompt --wait is assumed to report the same "code":"timeout"; agent wait was observed
+herd_wait_timed_out() {                                              # ERRFILE
+  [ "$HERD_AGENT" = codex ] && grep -q '"code":"timeout"' "$1"
+}
+
+# -> SETTLED <status> (0) | GONE (4) | STALLED (7) | WAIT-ERROR (5) | TIMEOUT (8, codex runs only)
 herd_agent_prompt_wait() {                                           # NAME TEXT [TIMEOUT_MS]
   local name text timeout err out
   name="${1:?NAME}"; text="${2:?TEXT}"; timeout="${3:-14400000}"
@@ -440,20 +447,25 @@ herd_agent_prompt_wait() {                                           # NAME TEXT
     rm -f "$err"; echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
   elif grep -q agent_prompt_stalled "$err"; then
     rm -f "$err"; echo "STALLED"; return 7        # text was typed, but no lifecycle change in 5 s (local slash command, dialog, or nothing happened)
+  elif herd_wait_timed_out "$err"; then
+    rm -f "$err"; echo "TIMEOUT"; return 8
   else
     cat "$err" >&2; rm -f "$err"; echo "WAIT-ERROR"; return 5
   fi
 }
 
-# -> SETTLED <status> (0) | GONE (4) | WAIT-ERROR (5)
+# -> SETTLED <status> (0) | GONE (4) | WAIT-ERROR (5) | TIMEOUT (8, codex runs only)
 herd_agent_wait() {                                                  # NAME [TIMEOUT_MS]
-  local name timeout out
+  local name timeout err out
   name="${1:?NAME}"; timeout="${2:-14400000}"
   herd_agent_live "$name" || { echo "GONE"; return 4; }
-  if out="$("$HERDR_BIN" agent wait "$name" --until idle --until done --until blocked --timeout "$timeout")"; then
-    echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
+  err="$(mktemp)"
+  if out="$("$HERDR_BIN" agent wait "$name" --until idle --until done --until blocked --timeout "$timeout" 2>"$err")"; then
+    rm -f "$err"; echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
+  elif herd_wait_timed_out "$err"; then
+    rm -f "$err"; echo "TIMEOUT"; return 8
   else
-    echo "WAIT-ERROR"; return 5
+    cat "$err" >&2; rm -f "$err"; echo "WAIT-ERROR"; return 5
   fi
 }
 

@@ -59,4 +59,24 @@ assert_eq "$([ "${#typed}" -lt 1024 ] && echo yes || echo no)" yes "typed codex 
 herd_use_agent claude
 assert_contains "$(herd_validate_model --worker-model 'so net' 2>&1 || true)" "gpt-" "model error no longer names claude examples only"
 
+# ---- waits: a timeout is its own result on codex, and what it always was on claude
+printf '{"result":{"agents":[{"name":"w1"}]}}' > "$FAKE_HERDR_STATE/agents.json"
+assert_eq "$HERD_CODEX_WAIT_MS" 300000 "codex wait stretch is five minutes"
+: > "$FAKE_HERDR_STATE/wait-timeout"
+out="$(herd_agent_wait w1 1000 2>/dev/null)" && c=0 || c=$?
+assert_eq "$out $c" "WAIT-ERROR 5" "claude: a timed-out wait is still WAIT-ERROR"
+out="$(herd_agent_prompt_wait w1 hi 1000 2>/dev/null)" && c=0 || c=$?
+assert_eq "$out $c" "WAIT-ERROR 5" "claude: a timed-out prompt-wait is still WAIT-ERROR"
+herd_use_agent codex
+out="$(herd_agent_wait w1 1000 2>/dev/null)" && c=0 || c=$?
+assert_eq "$out $c" "TIMEOUT 8" "codex: wait reports the timeout"
+out="$(herd_agent_prompt_wait w1 hi 1000 2>/dev/null)" && c=0 || c=$?
+assert_eq "$out $c" "TIMEOUT 8" "codex: prompt-wait reports the timeout"
+rm "$FAKE_HERDR_STATE/wait-timeout"; : > "$FAKE_HERDR_STATE/stall"
+out="$(herd_agent_prompt_wait w1 /status 1000 2>/dev/null)" && c=0 || c=$?
+assert_eq "$out $c" "STALLED 7" "codex: a stall is still a stall"
+rm "$FAKE_HERDR_STATE/stall"
+assert_eq "$(herd_agent_wait w1 1000)" "SETTLED idle" "codex: a settled wait is unchanged"
+herd_use_agent claude; rm "$FAKE_HERDR_STATE/agents.json"
+
 finish
