@@ -12,8 +12,10 @@ quality review of `{{RANGE}}`, then you apply the fixes yourself. Nobody reviews
   inside it; its findings are in `{{AUDIT_FINDINGS}}` (absent for a run that skipped the
   audit). Read it. Never revert or weaken an audit fix: a quality change that touches one
   must keep the protection it adds.
+<!-- agent:model-check-stage -->
 - Expected model: `{{MODEL}}`. Check the model named in your own system prompt; on a
   different model family write the failure sentinel with `reason: model-mismatch` and stop.
+<!-- /agent:model-check-stage -->
 - Do not invoke `/code-review`, `/simplify`, brainstorming, writing-plans, executing-plans or
   any other implementation skill. This brief plus `{{STANDARDS}}` is the whole job.
 
@@ -60,10 +62,14 @@ verify. Deferred findings still belong in `{{FINDINGS}}` — that file is the re
 3. If `git status --porcelain` is non-empty:
    `git add -A && git commit -m "fix({{SLUG}}): review fixes for phase {{N}}"`
    with one body line per finding applied (`F<n>: <one-line claim>`).
+<!-- agent:forbidden-stage -->
 4. Never push, merge, rebase, run db reset/migrate, or touch other branches.
+<!-- /agent:forbidden-stage -->
 5. Write `{{SENTINEL_DONE}}`:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    head: <git rev-parse HEAD>
    findings_found: <number>
    findings_applied: <number>
@@ -73,7 +79,9 @@ verify. Deferred findings still belong in `{{FINDINGS}}` — that file is the re
    ```
    or, if verification cannot be made green, `{{SENTINEL_FAILED}}`:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    reason: <one paragraph>
    ```
    A clean range is `findings_found: 0` with the verification you ran — not a failure.

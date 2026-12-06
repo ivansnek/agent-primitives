@@ -9,8 +9,10 @@ safely. A code-quality reviewer runs after you, over the same range plus your fi
 - Security standard: `{{STANDARDS}}` — read it in full before you look at the diff.
 - Findings file: `{{FINDINGS}}` (outside the worktree on purpose; writing it must never
   dirty `{{WORKTREE}}`).
+<!-- agent:model-check-stage -->
 - Expected model: `{{MODEL}}`. Check the model named in your own system prompt; on a
   different model family write the failure sentinel with `reason: model-mismatch` and stop.
+<!-- /agent:model-check-stage -->
 - Do not invoke `/security-review`, `/code-review`, `/simplify`, brainstorming,
   writing-plans, executing-plans or any other implementation skill. This brief plus
   `{{STANDARDS}}` is the whole job.
@@ -62,6 +64,7 @@ is judged from its diff, and the record says which was which.
       or another user's or organization's data;
    4. the rest of the server-side code;
    5. client and mobile code — screens, components, hooks.
+<!-- agent:audit-slices -->
    Split them, in that order, into slices of at most 8 files that belong together (a
    module, a feature) and dispatch one subagent per slice with the Agent tool, all in one
    message so they run in parallel. Every file read whole is in exactly one slice.
@@ -95,6 +98,7 @@ is judged from its diff, and the record says which was which.
    it when the code refutes it. A slice whose report lists fewer files read than it was
    given is not covered: read the rest yourself. Without an Agent tool, work through the
    slices yourself, one at a time.
+<!-- /agent:audit-slices -->
 4. Map the surface. List every entry point the range adds or changes — a route, handler,
    RPC, job, webhook, deep link, message, CLI argument, environment variable, file or
    database read, access policy — with who controls its input. Follow each one to its
@@ -168,10 +172,14 @@ in git history, and you never rewrite history.
    `git add -A && git commit -m "fix({{SLUG}}): security audit fixes for phase {{N}}"`
    with one body line per finding applied (`S<n> [<severity>]: <one-line claim>`). Never put
    a secret's value in the message.
+<!-- agent:forbidden-stage -->
 4. Never push, merge, rebase, run db reset/migrate, or touch other branches.
+<!-- /agent:forbidden-stage -->
 5. Write `{{SENTINEL_DONE}}`:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    head: <git rev-parse HEAD>
    findings_found: <number>
    findings_applied: <number>
@@ -188,7 +196,9 @@ in git history, and you never rewrite history.
    ```
    or, if verification cannot be made green, `{{SENTINEL_FAILED}}`:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    reason: <one paragraph>
    ```
    A clean range is `findings_found: 0` with the verification you ran — not a failure.
