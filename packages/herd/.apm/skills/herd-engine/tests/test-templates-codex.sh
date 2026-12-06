@@ -27,7 +27,7 @@ assert_exit 0 env HERD_AGENT=claude "$R" "$d/e1.tmpl.md"
 for e in e2 e3 e4; do for a in claude codex; do assert_exit 2 env HERD_AGENT="$a" "$R" "$d/$e.tmpl.md"; done; done
 assert_contains "$(HERD_AGENT=codex "$R" "$d/e1.tmpl.md" 2>&1 || true)" "nofile" "the error names the block"
 # --- every block used by the herd templates has a Codex fragment, and nothing else is there
-used="$(grep -ohE '^<!-- agent:[a-z][a-z0-9-]* -->$' "$HERD"/templates/*.tmpl.md | sed -E 's/^<!-- agent:(.*) -->$/\1/' | sort -u | tr '\n' ' ')"
-have="$(cd "$HERD/templates/agents/codex" 2>/dev/null && ls | sed 's/\.md$//' | sort | tr '\n' ' ')"
+used="$(grep -ohE '^<!-- agent:[a-z][a-z0-9-]* -->$' "$HERD"/templates/*.tmpl.md | sed -E 's/^<!-- agent:(.*) -->$/\1/' | sort -u | tr '\n' ' ' || true)"
+have="$({ cd "$HERD/templates/agents/codex" 2>/dev/null && ls | sed 's/\.md$//' | sort | tr '\n' ' '; } || true)"
 assert_eq "$have" "$used" "templates/agents/codex holds exactly one fragment per block name"
 finish
