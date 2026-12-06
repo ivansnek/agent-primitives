@@ -119,4 +119,22 @@ jq 'del(.agent)' "$run2/run.json" > "$run2/run.json.t" && mv "$run2/run.json.t" 
 HERD_AGENT=codex "$HERD/scripts/launch.sh" --resume sample-feature >/dev/null 2>&1 || true
 assert_contains "$(cat "$run2/orchestrator.md")" "run_in_background" "a ledger without .agent resumes as Claude even with HERD_AGENT=codex in the environment"
 cd "$TESTS_DIR"
+# --- Task 6: engine skill and prompt docs
+skill="$(cat "$HERD/SKILL.md")"; prompt="$(cat "$HERD/../../prompts/execute-plans.prompt.md")"
+launching="$(awk '/^## Launching/{f=1; next} f && /^## /{exit} f' "$HERD/SKILL.md")"
+for s in "scripts/launch.sh" "--agent codex" "--resume" "--dry-run" "--base" "--slug" "--worker-model" "--review-model" "--orchestrator-model" "--execution" "herd: error:" "herdr" "/exit"; do
+  assert_contains "$launching" "$s" "Launching section stands alone: names $s"
+done
+assert_not_contains "$launching" "/execute-plans" "Launching does not lean on the Claude prompt"
+assert_contains "$launching" ".agents/skills/herd-engine/scripts/launch.sh --agent codex" "Launching leads with the direct Codex command (no skill invocation needed)"
+assert_contains "$(sed -n 1,6p "$HERD/SKILL.md")" "disable-model-invocation: true" "the engine skill keeps its invocation guard"
+assert_contains "$skill" "--agent claude|codex" "skill documents the agent flag"
+assert_contains "$skill" "templates/agents/codex" "skill layout names the fragment directory"
+assert_contains "$skill" "<!-- agent:NAME -->" "skill explains agent blocks"
+assert_contains "$skill" "Provisional" "skill marks the Codex recovery table provisional"
+assert_contains "$skill" "codex default" "skill says what an unpinned Codex model is"
+assert_contains "$skill" ".codex/rules" "skill says what disallowedTools needs on Codex"
+assert_contains "$skill" "unverified" "skill says the Codex path is unverified"
+assert_contains "$prompt" "[--agent claude|codex]" "prompt argument hint carries the flag"
+assert_contains "$prompt" "--agent codex" "prompt documents the flag"
 finish
