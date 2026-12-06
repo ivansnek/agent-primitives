@@ -39,4 +39,26 @@ assert_contains "$(msg ENG-1 --agent)" "--agent needs a value" "missing value"
 assert_no_file "$run" "a refused launch leaves no run dir"; assert_no_file "$wt" "nor a design worktree"
 "$LA" ENG-1 >/dev/null
 assert_contains "$(msg --resume eng-1-loop --agent codex)" "--resume takes no --agent" "agent is pinned at launch"
+# ---- guardrails -------------------------------------------------------------------
+new; bare="$(mktemp -d)"; git init -q --bare "$bare"; git -C "$r" remote add origin "$bare"
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)","Bash(supabase db:*)"]}\n' > "$r/.claude/herd.config.json"
+out="$( (msg --agent codex ENG-1) || true )"
+assert_contains "$out" "pnpm db:reset" "refusal lists the entries"
+assert_no_file "$run" "deny refusal leaves no run dir"; assert_no_file "$wt" "nor a design worktree"
+assert_exit 0 "$LA" --dry-run ENG-1                                   # claude is not affected
+mkdir -p "$r/.codex/rules"; printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$r/.codex/rules/herd.rules"
+assert_exit 1 "$LA" --dry-run --agent codex ENG-1                    # an uncommitted rules file never reaches a worktree
+git -C "$r" add .codex/rules/herd.rules; git -C "$r" -c user.name=t -c user.email=t@t commit -qm rules
+assert_contains "$("$LA" --dry-run --agent codex ENG-1 2>&1)" "DRY-RUN: block git push in $wt" "dry-run names the push block"
+"$LA" --agent codex ENG-1 >"$r/report" 2>&1
+assert_exit 128 git -C "$wt" push origin HEAD:refs/heads/probe        # blocked in the design worktree
+assert_exit 0 git -C "$r" push origin HEAD:refs/heads/probe           # main checkout unaffected
+assert_eq "$(git -C "$wt" status --porcelain)" "" "the block dirties nothing"
+assert_contains "$(cat "$r/report")" "push          blocked in run worktrees; push finished branches from $r" "report says where to push"
+# Review Focus 1: a re-created design worktree is blocked again
+rm -rf "$wt"; git -C "$r" worktree prune; "$LA" --resume eng-1-loop >/dev/null
+assert_exit 128 git -C "$wt" push origin HEAD:refs/heads/probe2
+# a claude run's design worktree can push
+new; bare="$(mktemp -d)"; git init -q --bare "$bare"; git -C "$r" remote add origin "$bare"; "$LA" ENG-1 >/dev/null
+assert_exit 0 git -C "$wt" push origin HEAD:refs/heads/probe
 finish

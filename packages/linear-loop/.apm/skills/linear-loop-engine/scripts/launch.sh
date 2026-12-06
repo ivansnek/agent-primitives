@@ -118,6 +118,8 @@ report() {                   # VERB
 "
     remote_line="none on $HERD_AGENT: answer in the orchestrator's terminal (herdr agent focus $ORCH)"
   fi
+  [ "$HERD_AGENT" = claude ] || agent_line+="  push          blocked in run worktrees; push finished branches from $ROOT
+"
   ws="$(herd_ledger_get "$RUN_JSON" .workspace_id)"
   units="$(herd_ledger_get "$RUN_JSON" 'if (.units | length) == 0 then "mapped by the orchestrator in Phase 0"
     else "\(.units | length) in the ledger" end')"
@@ -146,6 +148,10 @@ if [ -n "$RESUME" ]; then
   set_run "$RESUME"
   [ -f "$RUN_JSON" ] || herd_die "loop: no ledger: $RUN_JSON"
   herd_use_agent "$(herd_ledger_agent "$RUN_JSON")"
+  if [ "$HERD_AGENT" = codex ]; then
+    run_base="$(herd_ledger_get "$RUN_JSON" .base)"
+    herd_codex_deny_check "$ROOT" "$run_base"
+  fi
   status="$(herd_ledger_get "$RUN_JSON" .status)" || herd_die "loop: unreadable ledger: $RUN_JSON"
   [ "$status" != done ] || herd_die "loop: run $SLUG is already done"
   # the brief is rendered with this checkout's paths: they must be the run's
@@ -175,6 +181,7 @@ if [ -n "$RESUME" ]; then
   if [ "$DRY_RUN" = 1 ]; then
     # --force: a directory that was deleted is still registered as a worktree
     [ "$restore" = 0 ] || echo "DRY-RUN: git worktree add --force --detach $DESIGN $TIP"
+    [ "$HERD_AGENT" != codex ] || echo "DRY-RUN: block git push in $DESIGN"
     echo "DRY-RUN: $HERDR_BIN tab create --workspace $WS --cwd $ROOT --label orchestrator --no-focus"
     [ -z "$restored" ] || echo "DRY-RUN: restore status failed -> $restored and clear failed_reason in $RUN_JSON"
     echo "DRY-RUN: set map_only false in $RUN_JSON"
@@ -186,6 +193,9 @@ if [ -n "$RESUME" ]; then
   if [ "$restore" = 1 ]; then
     git -C "$ROOT" worktree add -q --force --detach "$DESIGN" "$TIP" >&2 \
       || herd_die "loop: could not re-create the design worktree: $DESIGN"
+  fi
+  if [ "$HERD_AGENT" = codex ]; then
+    herd_push_block "$DESIGN" "$SLUG" || herd_die "loop: could not block git push in $DESIGN"
   fi
   tab_json="$("$HERDR_BIN" tab create --workspace "$WS" --cwd "$ROOT" --label orchestrator --no-focus)" \
     || herd_die "loop: could not create a tab in workspace $WS (was it closed?)"
@@ -231,6 +241,7 @@ case "$BASE:$(git rev-parse --symbolic-full-name --end-of-options "$BASE" 2>/dev
   *:refs/*) ;;
   *) BASE="$(git rev-parse --verify --quiet --end-of-options "$BASE^{commit}")" ;;
 esac
+[ "$HERD_AGENT" != codex ] || herd_codex_deny_check "$ROOT" "$BASE"
 DESIGN="$ROOT/.claude/worktrees/$SLUG-design"
 [ ! -e "$RUN_JSON" ] || herd_die "loop: run ledger already exists: $RUN_JSON (use --resume $SLUG or pass --slug)"
 ! herd_agent_live "$ORCH" || herd_die "loop: agent $ORCH is already live"
@@ -243,6 +254,7 @@ if [ "$DRY_RUN" = 1 ]; then
   [ "$HERD_AGENT" = claude ] || echo "DRY-RUN: agent=$HERD_AGENT"
   echo "DRY-RUN: mkdir -p $RUN_DIR"
   echo "DRY-RUN: git worktree add --detach $DESIGN $BASE"
+  [ "$HERD_AGENT" != codex ] || echo "DRY-RUN: block git push in $DESIGN"
   echo "DRY-RUN: $HERDR_BIN workspace create --cwd $ROOT --label loop:$SLUG --no-focus"
   echo "DRY-RUN: write $RUN_JSON, render $RUN_DIR/orchestrator.md and PROGRESS.md"
   dry_start "<root_pane>" "$ORCH_MODEL" "$PROMPT"
@@ -262,6 +274,9 @@ abandon() {                  # MESSAGE
 if ! git -C "$ROOT" worktree add -q --detach "$DESIGN" "$BASE" >&2; then
   drop_run_dir
   herd_die "loop: could not create the design worktree: $DESIGN (a deleted one may still be registered: git worktree prune)"
+fi
+if [ "$HERD_AGENT" = codex ]; then
+  herd_push_block "$DESIGN" "$SLUG" || abandon "loop: could not block git push in $DESIGN"
 fi
 ws_json="$("$HERDR_BIN" workspace create --cwd "$ROOT" --label "loop:$SLUG" --no-focus)" \
   || abandon "loop: could not create the herdr workspace"
