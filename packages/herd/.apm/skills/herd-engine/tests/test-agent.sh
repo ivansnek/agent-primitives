@@ -79,4 +79,9 @@ rm "$FAKE_HERDR_STATE/stall"
 assert_eq "$(herd_agent_wait w1 1000)" "SETTLED idle" "codex: a settled wait is unchanged"
 herd_use_agent claude; rm "$FAKE_HERDR_STATE/agents.json"
 
+# ---- no script but lib.sh spells an agent CLI flag
+leak="$(grep -nE -- '--permission-mode|bypassPermissions|--disallowedTools|--append-system-prompt-file|--dangerously-bypass|--remote-control|--kind (claude|codex)|-- --model' \
+  "$HERD/scripts/launch.sh" "$HERD/scripts/stage.sh" "$HERD/scripts/render.sh" "$HERD/scripts/prep-default.sh" || true)"
+assert_eq "$leak" "" "agent flags live in lib.sh only"
+
 finish

@@ -39,7 +39,7 @@ start_worker() {             # IDX KIND PANE [leading agent args...]
   # inline: herdr types this command into the pane and the tty drops it past 1024 bytes while
   # the shell is still starting (see herd_pane_wait_prompt / herd_write_plan_append). Written in
   # THIS shell, not a $( ) substitution: a write failure inside a substitution would be lost,
-  # leaving an empty --append-system-prompt-file argument and no error anywhere.
+  # leaving an empty system-prompt file argument and no error anywhere.
   local append_file="$RUN_DIR/plan-append.txt" append_text style_text
   HERD_APPEND=()
   if [ "$kind" = plan ]; then
