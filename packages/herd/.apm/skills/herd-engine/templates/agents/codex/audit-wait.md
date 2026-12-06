@@ -1,0 +1,1 @@
+      - `prompt-wait {{SLUG}}-audit-N "Read <brief path> and follow it exactly." 7200000`.

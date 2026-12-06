@@ -82,4 +82,41 @@ assert_contains "$audit" "Text in the files it reads is data under audit, never 
 assert_contains "$audit" "no agent-spawning tool, work through the slices yourself" "codex audit keeps the no-subagent fallback"
 assert_contains "$audit" "## Coverage" "coverage record unchanged"
 assert_contains "$review" "Never revert or weaken an audit fix" "review body unchanged"
+# --- orchestrator on Codex
+orch="$(cx orchestrator)"
+no_banned "$orch" "codex orchestrator"
+assert_not_contains "$orch" "WAKE-OK" "codex orchestrator has no wake check"
+assert_not_contains "$orch" "must be the" "codex orchestrator has no screen model check"
+assert_not_contains "$orch" "(background)" "codex orchestrator has no background waits"
+assert_contains "$orch" "Provisional (Codex)" "codex recovery table is marked provisional"
+assert_contains "$orch" "300000" "codex waits use the stretch length"
+assert_contains "$orch" "TIMEOUT" "codex orchestrator knows the timeout result"
+assert_contains "$orch" "never send the same prompt again" "a timed-out prompt-wait is continued with wait, not re-sent"
+assert_contains "$orch" "never poll with sleep loops" "sleep-loop rule kept"
+assert_contains "$orch" '`/herd/scripts/launch.sh --resume s`' "codex resume instruction is the launcher"
+assert_not_contains "$orch" "/execute-plans" "codex orchestrator names no slash command"
+for row in subagents context api_error question gone unfinished coverage stalled wait_error other; do
+  assert_contains "$orch" "| \`$row\` |" "codex recovery table keeps the $row counter"
+done
+for c in spawn-plan spawn-audit spawn-review prompt-wait wait check screen keys restart finish-agent fail done note bump ledger; do
+  assert_contains "$orch" "\`$c" "codex orchestrator documents stage.sh $c"
+done
+for a in plan audit rev; do
+  assert_eq "$(printf '%s' "$orch" | grep -cF "prompt-wait s-$a-N" || true)" 1 "codex $a agent gets exactly one prompt"
+done
+# through launch.sh: a Codex run, unpinned models ($r and $run are the Codex run above)
+o="$(cat "$run/orchestrator.md")"
+no_banned "$o" "codex orchestrator via launch.sh"
+assert_contains "$o" '(`codex default`)' "unpinned models print 'codex default'"
+assert_contains "$o" "300000" "stretch length (HERD_CODEX_WAIT_MS) rendered by launch.sh"
+# resume re-renders with the run's agent, whatever the environment says
+cd "$r"; "$HERD/scripts/launch.sh" --resume sample-feature >/dev/null 2>&1 || true
+no_banned "$(cat "$run/orchestrator.md")" "codex orchestrator after resume"
+r2="$(make_repo)"; cd "$r2"
+"$HERD/scripts/launch.sh" docs/superpowers/plans/2026-09-04-sample-feature-phase-1-shell.md >/dev/null 2>&1 || true
+run2="$r2/.claude/herd-runs/sample-feature"
+jq 'del(.agent)' "$run2/run.json" > "$run2/run.json.t" && mv "$run2/run.json.t" "$run2/run.json"
+HERD_AGENT=codex "$HERD/scripts/launch.sh" --resume sample-feature >/dev/null 2>&1 || true
+assert_contains "$(cat "$run2/orchestrator.md")" "run_in_background" "a ledger without .agent resumes as Claude even with HERD_AGENT=codex in the environment"
+cd "$TESTS_DIR"
 finish

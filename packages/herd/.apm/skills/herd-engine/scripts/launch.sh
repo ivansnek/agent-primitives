@@ -102,7 +102,8 @@ if [ -n "$RESUME" ]; then
   # /code-review) while stage.sh renders its worker briefs from today's templates.
   "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/orchestrator.tmpl.md" SLUG="$RESUME" \
     TOTAL="$(herd_ledger_get "$RUN_JSON" '.plans | length')" RUN_DIR="$RUN_DIR" HERD_DIR="$HERD_DIR" \
-    PLAN_MODEL="$(herd_ledger_get "$RUN_JSON" .models.plan)" PLAN_FAMILY="$(herd_model_family "$(herd_ledger_get "$RUN_JSON" .models.plan)")" REVIEW_MODEL="$(herd_ledger_get "$RUN_JSON" .models.review)" \
+    PLAN_MODEL="$(herd_model_label "$(herd_ledger_get "$RUN_JSON" .models.plan)")" PLAN_FAMILY="$(herd_model_family "$(herd_ledger_get "$RUN_JSON" .models.plan)")" REVIEW_MODEL="$(herd_model_label "$(herd_ledger_get "$RUN_JSON" .models.review)")" \
+    WAIT_MS="$HERD_CODEX_WAIT_MS" \
     EXECUTION="$(herd_ledger_execution "$RUN_JSON")" PREP_SCRIPT="$(herd_prep_script "$ROOT")" \
     REVIEW_STANDARDS="$REVIEW_STANDARDS" SECURITY_STANDARDS="$SECURITY_STANDARDS" \
     ROOT="$ROOT" WORKTREE="$WT" BRANCH="$(herd_ledger_get "$RUN_JSON" .branch)" \
@@ -194,8 +195,8 @@ jq -n --arg slug "$SLUG" --arg root "$ROOT" --arg herd_dir "$HERD_DIR" --arg eng
   plans:$plans, created_at:$now, updated_at:$now}' > "$RUN_JSON"
 "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/orchestrator.tmpl.md" SLUG="$SLUG" TOTAL="${#ABS_PLANS[@]}" RUN_DIR="$RUN_DIR" \
   HERD_DIR="$HERD_DIR" PREP_SCRIPT="$(herd_prep_script "$ROOT")" ROOT="$ROOT" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" \
-  PLAN_MODEL="$PLAN_MODEL" PLAN_FAMILY="$(herd_model_family "$PLAN_MODEL")" REVIEW_MODEL="$REVIEW_MODEL" \
-  EXECUTION="$EXECUTION" REVIEW_STANDARDS="$REVIEW_STANDARDS" SECURITY_STANDARDS="$SECURITY_STANDARDS" > "$RUN_DIR/orchestrator.md"
+  PLAN_MODEL="$(herd_model_label "$PLAN_MODEL")" PLAN_FAMILY="$(herd_model_family "$PLAN_MODEL")" REVIEW_MODEL="$(herd_model_label "$REVIEW_MODEL")" \
+  WAIT_MS="$HERD_CODEX_WAIT_MS" EXECUTION="$EXECUTION" REVIEW_STANDARDS="$REVIEW_STANDARDS" SECURITY_STANDARDS="$SECURITY_STANDARDS" > "$RUN_DIR/orchestrator.md"
 : > "$RUN_DIR/orchestrator.log"
 
 [ "$HERD_AGENT" != codex ] || herd_push_block "$WT" "$SLUG" || herd_die "could not block git push in $WT (run dir kept: $RUN_DIR; retry with --resume $SLUG)"

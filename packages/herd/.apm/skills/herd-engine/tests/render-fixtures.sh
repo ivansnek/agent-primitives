@@ -13,7 +13,7 @@ fx_render() {
     execution-subagent) _fx_rules subagent ;;
     review) "$HERD/scripts/render.sh" "$HERD/templates/review-brief.tmpl.md" "${_fx_common[@]}" RANGE=abc..HEAD STANDARDS=/herd/review-standards.md FINDINGS=/run/review-1.findings.md AUDIT_FINDINGS=/run/audit-1.findings.md VERIFY='Run `make check`.' ;;
     audit) "$HERD/scripts/render.sh" "$HERD/templates/audit-brief.tmpl.md" "${_fx_common[@]}" RANGE=abc..HEAD STANDARDS=/herd/security-standards.md FINDINGS=/run/audit-1.findings.md MAX_SLICES=3 VERIFY='Run `make check`.' ;;
-    orchestrator) "$HERD/scripts/render.sh" "$HERD/templates/orchestrator.tmpl.md" SLUG=s TOTAL=2 RUN_DIR=/run HERD_DIR=/herd PREP_SCRIPT=/herd/scripts/prep-default.sh ROOT=/root WORKTREE=/wt BRANCH=feat/s BASE=dev PLAN_MODEL=claude-opus-5-5 PLAN_FAMILY=opus REVIEW_MODEL=haiku EXECUTION=subagent REVIEW_STANDARDS=/repo/review.md SECURITY_STANDARDS=/repo/security.md ;;
+    orchestrator) "$HERD/scripts/render.sh" "$HERD/templates/orchestrator.tmpl.md" SLUG=s TOTAL=2 RUN_DIR=/run HERD_DIR=/herd PREP_SCRIPT=/herd/scripts/prep-default.sh ROOT=/root WORKTREE=/wt BRANCH=feat/s BASE=dev PLAN_MODEL=claude-opus-5-5 PLAN_FAMILY=opus REVIEW_MODEL=haiku EXECUTION=subagent REVIEW_STANDARDS=/repo/review.md SECURITY_STANDARDS=/repo/security.md WAIT_MS=300000 ;;
     *) echo "fx_render: unknown name $1" >&2; return 2 ;;
   esac
 }
