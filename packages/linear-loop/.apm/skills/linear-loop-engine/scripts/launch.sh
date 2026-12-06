@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --worker-model) herd_validate_model "$flag" "$value"; WORKER_MODEL="$value" ;;
     --review-model) herd_validate_model "$flag" "$value"; REVIEW_MODEL="$value" ;;
     --execution) EXECUTION="$(herd_execution_mode "$value")" ;;
-    -h|--help) sed -n '3,8p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,7p' "$0"; exit 0 ;;
     --*) herd_die "loop: unknown option: $flag" ;;
     *) ARGS+=("$flag") ;;
   esac
