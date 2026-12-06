@@ -45,7 +45,7 @@ HERD_DEFAULT_REVIEW_MODEL=sonnet
 # Strict on purpose: herdr types the value into a shell pane, and a leading alphanumeric stops
 # `--worker-model --slug x` from swallowing the next flag.
 herd_validate_model() {                                              # FLAG VALUE
-  [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || herd_die "invalid model for $1: '$2' (an alias like sonnet, or an id like claude-opus-5-5)"
+  [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || herd_die "invalid model for $1: '$2' (an alias like sonnet, or an id like claude-opus-5-5 or gpt-6.2-sol)"
 }
 
 # The family a model value names (fable/opus/sonnet/haiku), lowercased; the value itself when it
@@ -57,6 +57,79 @@ herd_model_family() {                                                # MODEL -> 
     *) printf '%s\n' "$m" ;;
   esac
 }
+
+# ---- agent CLI adapter
+# The only place that knows what each agent CLI needs. Every other script asks these functions.
+HERD_DEFAULT_AGENT=claude
+export HERD_AGENT="$HERD_DEFAULT_AGENT"          # assigned, never inherited; exported for render.sh
+
+herd_validate_agent() {                                              # VALUE -> claude|codex
+  local a; a="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$a" in
+    claude|codex) printf '%s\n' "$a" ;;
+    *) herd_die "invalid agent '$1' (claude or codex)" ;;
+  esac
+}
+
+herd_ledger_agent() { jq -r '.agent // "claude"' "$1"; }            # FILE
+
+herd_use_agent() {                                                   # AGENT
+  local a; a="$(herd_validate_agent "$1")" || exit 1
+  HERD_AGENT="$a"; export HERD_AGENT
+}
+
+# Sets HERD_FLAGS=(...): the flags every session of this agent gets.
+herd_session_flags() {                                               # MODEL
+  case "$HERD_AGENT" in
+    claude) HERD_FLAGS=(--model "$1" --permission-mode bypassPermissions) ;;
+    codex)
+      HERD_FLAGS=()
+      [ -n "$1" ] && HERD_FLAGS+=(-m "$1")                           # [verify] against a real codex binary
+      HERD_FLAGS+=(--dangerously-bypass-approvals-and-sandbox) ;;    # [verify] against a real codex binary
+  esac
+}
+
+# Extends HERD_FLAGS with extra denied tool patterns. Codex has no such flag: a no-op.
+herd_flags_add_deny() {                                              # PATTERN...
+  case "$HERD_AGENT" in
+    claude) HERD_FLAGS+=("$@") ;;
+    codex) : ;;
+  esac
+}
+
+# Sets HERD_RESUME=(...): the arguments that resume session SID; callers place them first after `--`.
+herd_resume_args() {                                                 # SID
+  case "$HERD_AGENT" in
+    claude) HERD_RESUME=(--resume "$1") ;;
+    codex) HERD_RESUME=(resume "$1") ;;                              # [verify] against a real codex binary
+  esac
+}
+
+# Sets HERD_APPEND=(...): append a file to the system prompt. Codex has none.
+herd_append_args() {                                                 # FILE
+  case "$HERD_AGENT" in
+    claude) HERD_APPEND=(--append-system-prompt-file "$1") ;;
+    codex) HERD_APPEND=() ;;
+  esac
+}
+
+# Sets HERD_REMOTE=(...): remote control under SLUG. Codex has none.
+herd_remote_args() {                                                 # SLUG
+  case "$HERD_AGENT" in
+    claude) HERD_REMOTE=(--remote-control "$1") ;;
+    codex) HERD_REMOTE=() ;;
+  esac
+}
+
+# Whether the model sentinel gate applies (a claude session echoes its model name).
+herd_model_gate_enabled() {
+  case "$HERD_AGENT" in
+    claude) return 0 ;;
+    codex) return 1 ;;
+  esac
+}
+
+herd_model_label() { if [ -n "$1" ]; then printf '%s\n' "$1"; else printf 'codex default\n'; fi; }   # MODEL
 
 # How a plan worker executes its plan, after the two superpowers execution skills:
 #   linear   — superpowers:executing-plans: the worker implements every task itself, inline.
@@ -217,7 +290,7 @@ herd_pane_wait_prompt() {                                            # PANE [TIM
     || { herd_log "pane $pane never showed the prompt ('$HERD_SHELL_PROMPT') within ${timeout}ms"; return 1; }
 }
 
-# Start a claude session in PANE. Waits for the shell prompt first (herd_pane_wait_prompt) and
+# Start an agent session in PANE. Waits for the shell prompt first (herd_pane_wait_prompt) and
 # retries, because a fresh pane's shell needs a moment.
 # herd_agent_start NAME PANE -- <claude args...>
 herd_agent_start() {
@@ -235,7 +308,7 @@ herd_agent_start() {
       sleep "${HERD_START_RETRY_SECONDS:-3}"
       continue
     fi
-    if out="$("$HERDR_BIN" agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- "$@" 2>&1)"; then
+    if out="$("$HERDR_BIN" agent start "$name" --kind "$HERD_AGENT" --pane "$pane" --timeout 120000 -- "$@" 2>&1)"; then
       printf '%s\n' "$out"; return 0
     fi
     herd_log "agent start $name attempt $attempt failed: $out"
@@ -243,17 +316,21 @@ herd_agent_start() {
   done
   return 1
 }
-# Sets HERD_FLAGS=(...): the claude flags every worker session gets. The engine's own minimum
+# Sets HERD_FLAGS=(...): the flags every worker session gets. The engine's own minimum
 # is git-write denial — everything else is repo policy, because the engine does not know what
 # a repository's destructive commands are called.
 herd_worker_flags() {                                                # MODEL ROOT
   local model="$1" root="${2:-}"
-  HERD_FLAGS=(--model "$model" --permission-mode bypassPermissions
-    --disallowedTools "Bash(git push)" "Bash(git push:*)")
-  if [ -n "$root" ]; then
-    local t
-    while IFS= read -r t; do [ -n "$t" ] && HERD_FLAGS+=("$t"); done < <(herd_config_array "$root" .disallowedTools)
-  fi
+  case "$HERD_AGENT" in
+    claude)
+      HERD_FLAGS=(--model "$model" --permission-mode bypassPermissions
+        --disallowedTools "Bash(git push)" "Bash(git push:*)")
+      if [ -n "$root" ]; then
+        local t
+        while IFS= read -r t; do [ -n "$t" ] && HERD_FLAGS+=("$t"); done < <(herd_config_array "$root" .disallowedTools)
+      fi ;;
+    codex) herd_session_flags "$model" ;;
+  esac
 }
 
 # The output style appended to PLAN workers' system prompt, from the repo profile. Empty when
