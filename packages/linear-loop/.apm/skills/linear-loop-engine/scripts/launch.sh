@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Launcher for /linear-loop.
-# usage: launch.sh [--dry-run] [--map-only] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--brainstorm-model M] [--advisor-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] ID [ID ...]
+# usage: launch.sh [--dry-run] [--map-only] [--base BRANCH] [--slug SLUG] [--agent claude|codex] [--orchestrator-model M] [--brainstorm-model M] [--advisor-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] ID [ID ...]
 #        launch.sh [--dry-run] --resume SLUG
-#   models default to fable (orchestrator, brainstorm, advisor); pinned at launch
+#   --agent picks the agent CLI (default claude); models default to fable on claude, to the CLI's own config on codex; pinned at launch
 #   --worker-model, --review-model and --execution are passed to every herd run, only when given
 #   --map-only stops after the dependency map; --resume then runs it
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-USAGE="loop: usage: launch.sh [--dry-run] [--map-only] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--brainstorm-model M] [--advisor-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] ID [ID ...] | [--dry-run] --resume SLUG"
+USAGE="loop: usage: launch.sh [--dry-run] [--map-only] [--base BRANCH] [--slug SLUG] [--agent claude|codex] [--orchestrator-model M] [--brainstorm-model M] [--advisor-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] ID [ID ...] | [--dry-run] --resume SLUG"
 DEFAULT_MODEL=fable
 
-DRY_RUN=0; MAP_ONLY=false; RESUME=""; BASE=""; SLUG=""; ARGS=()
+DRY_RUN=0; MAP_ONLY=false; RESUME=""; BASE=""; SLUG=""; AGENT=""; ARGS=()
 ORCH_MODEL=""; BS_MODEL=""; ADVISOR_MODEL=""; WORKER_MODEL=""; REVIEW_MODEL=""; EXECUTION=""
 PINNED=""                                  # the first flag given that --resume refuses
 while [ $# -gt 0 ]; do
   flag="$1"
   case "$flag" in
-    --resume|--base|--slug|--orchestrator-model|--brainstorm-model|--advisor-model|--worker-model|--review-model|--execution)
+    --resume|--base|--slug|--agent|--orchestrator-model|--brainstorm-model|--advisor-model|--worker-model|--review-model|--execution)
       [ -n "${2:-}" ] || herd_die "loop: $flag needs a value"
       value="$2"; shift ;;
   esac
@@ -30,13 +30,15 @@ while [ $# -gt 0 ]; do
     --resume) RESUME="$value" ;;
     --base) BASE="$value" ;;
     --slug) SLUG="$value" ;;
+    --agent) AGENT="$(herd_validate_agent "$value")"          # herd's validator folds case: the flag does not
+             [ "$AGENT" = "$value" ] || herd_die "invalid agent '$value' (claude or codex)" ;;
     --orchestrator-model) herd_validate_model "$flag" "$value"; ORCH_MODEL="$value" ;;
     --brainstorm-model) herd_validate_model "$flag" "$value"; BS_MODEL="$value" ;;
     --advisor-model) herd_validate_model "$flag" "$value"; ADVISOR_MODEL="$value" ;;
     --worker-model) herd_validate_model "$flag" "$value"; WORKER_MODEL="$value" ;;
     --review-model) herd_validate_model "$flag" "$value"; REVIEW_MODEL="$value" ;;
     --execution) EXECUTION="$(herd_execution_mode "$value")" ;;
-    -h|--help) sed -n '3,7p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,8p' "$0"; exit 0 ;;
     --*) herd_die "loop: unknown option: $flag" ;;
     *) ARGS+=("$flag") ;;
   esac
@@ -91,18 +93,31 @@ write_brief() {              # renders beside the target first: a failed render 
   "$LOOP_SCRIPTS_DIR/progress.sh" "$RUN_DIR"
 }
 start_orchestrator() {       # PANE MODEL PROMPT
-  herd_agent_start "$ORCH" "$1" -- --model "$2" --permission-mode bypassPermissions --remote-control "$SLUG" >/dev/null \
+  local args
+  herd_session_flags "$2"; herd_remote_args "$SLUG"
+  args=("${HERD_FLAGS[@]}" ${HERD_REMOTE[@]+"${HERD_REMOTE[@]}"})
+  herd_agent_start "$ORCH" "$1" -- "${args[@]}" >/dev/null \
     || herd_die "loop: could not start $ORCH in $1 (run dir kept: $RUN_DIR; retry with --resume $SLUG)"
   "$HERDR_BIN" agent prompt "$ORCH" "$3" >/dev/null \
     || herd_die "loop: could not prompt $ORCH (exit it: herdr agent prompt $ORCH /exit; then --resume $SLUG)"
 }
 dry_start() {                # PANE MODEL PROMPT
-  echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind claude --pane $1 --timeout 120000 -- --model $2 --permission-mode bypassPermissions --remote-control $SLUG"
+  local args
+  herd_session_flags "$2"; herd_remote_args "$SLUG"
+  args=("${HERD_FLAGS[@]}" ${HERD_REMOTE[@]+"${HERD_REMOTE[@]}"})
+  echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind $HERD_AGENT --pane $1 --timeout 120000 -- ${args[*]}"
   echo "DRY-RUN: $HERDR_BIN agent prompt $ORCH \"$3\""
 }
 
 report() {                   # VERB
-  local ws units
+  local ws units agent_line="" remote_line
+  if [ "$HERD_AGENT" = claude ]; then
+    remote_line="Remote Control session '$SLUG': open claude.ai/code or the Claude mobile app"
+  else
+    agent_line="  agent         $HERD_AGENT
+"
+    remote_line="none on $HERD_AGENT: answer in the orchestrator's terminal (herdr agent focus $ORCH)"
+  fi
   ws="$(herd_ledger_get "$RUN_JSON" .workspace_id)"
   units="$(herd_ledger_get "$RUN_JSON" 'if (.units | length) == 0 then "mapped by the orchestrator in Phase 0"
     else "\(.units | length) in the ledger" end')"
@@ -112,8 +127,8 @@ loop: run '$SLUG' $1
   issues        $(herd_ledger_get "$RUN_JSON" '.given | join(" ")')
   units         $units
   workspace     $ws            herdr workspace focus $ws
-  orchestrator  $ORCH ($(herd_ledger_get "$RUN_JSON" .models.orchestrator))     herdr agent focus $ORCH
-  remote        Remote Control session '$SLUG': open claude.ai/code or the Claude mobile app
+  orchestrator  $ORCH ($(herd_model_label "$(herd_ledger_get "$RUN_JSON" .models.orchestrator)"))     herdr agent focus $ORCH
+${agent_line}  remote        $remote_line
   run dir       $RUN_DIR  (run.json ledger, briefs, orchestrator.log)
   progress      $RUN_DIR/PROGRESS.md
   watch         herdr agent list | jq '.result.agents[] | {name, agent_status}'
@@ -130,6 +145,7 @@ if [ -n "$RESUME" ]; then
   herd_validate_slug "$RESUME"
   set_run "$RESUME"
   [ -f "$RUN_JSON" ] || herd_die "loop: no ledger: $RUN_JSON"
+  herd_use_agent "$(herd_ledger_agent "$RUN_JSON")"
   status="$(herd_ledger_get "$RUN_JSON" .status)" || herd_die "loop: unreadable ledger: $RUN_JSON"
   [ "$status" != done ] || herd_die "loop: run $SLUG is already done"
   # the brief is rendered with this checkout's paths: they must be the run's
@@ -197,7 +213,11 @@ done
 [ -n "$SLUG" ] || SLUG="$(printf '%s' "${IDS[0]}" | tr '[:upper:]' '[:lower:]')-loop"
 herd_validate_slug "$SLUG"
 set_run "$SLUG"
-: "${ORCH_MODEL:=$DEFAULT_MODEL}" "${BS_MODEL:=$DEFAULT_MODEL}" "${ADVISOR_MODEL:=$DEFAULT_MODEL}"
+[ -n "$AGENT" ] || AGENT="$HERD_DEFAULT_AGENT"
+herd_use_agent "$AGENT"
+if [ "$HERD_AGENT" = claude ]; then
+  : "${ORCH_MODEL:=$DEFAULT_MODEL}" "${BS_MODEL:=$DEFAULT_MODEL}" "${ADVISOR_MODEL:=$DEFAULT_MODEL}"
+fi
 [ -n "$BASE" ] || BASE="$(herd_config_get "$ROOT" .defaultBase "")"
 [ -n "$BASE" ] || BASE="$(git branch --show-current)"
 [ -n "$BASE" ] || herd_die "loop: detached HEAD: pass --base BRANCH"
@@ -219,7 +239,8 @@ PROMPT="Read $RUN_DIR/orchestrator.md and follow it exactly. Run dir: $RUN_DIR"
 
 if [ "$DRY_RUN" = 1 ]; then
   echo "DRY-RUN: slug=$SLUG base=$BASE issues=${IDS[*]} map_only=$MAP_ONLY"
-  echo "DRY-RUN: models orchestrator=$ORCH_MODEL brainstorm=$BS_MODEL advisor=$ADVISOR_MODEL"
+  echo "DRY-RUN: models orchestrator=$(herd_model_label "$ORCH_MODEL") brainstorm=$(herd_model_label "$BS_MODEL") advisor=$(herd_model_label "$ADVISOR_MODEL")"
+  [ "$HERD_AGENT" = claude ] || echo "DRY-RUN: agent=$HERD_AGENT"
   echo "DRY-RUN: mkdir -p $RUN_DIR"
   echo "DRY-RUN: git worktree add --detach $DESIGN $BASE"
   echo "DRY-RUN: $HERDR_BIN workspace create --cwd $ROOT --label loop:$SLUG --no-focus"
@@ -250,13 +271,13 @@ PANE="$(herd_json_field "$ws_json" '.result.root_pane.pane_id')" || PANE=""
 
 given_json="$(jq -nc '$ARGS.positional' --args "${IDS[@]}")"
 tmp="$(mktemp "$RUN_JSON.XXXXXX")"
-jq -n --arg slug "$SLUG" --arg root "$ROOT" --arg loop_dir "$LOOP_DIR" --arg engine_version "$(loop_engine_version)" \
+jq -n --arg slug "$SLUG" --arg root "$ROOT" --arg loop_dir "$LOOP_DIR" --arg engine_version "$(loop_engine_version)" --arg agent "$HERD_AGENT" \
   --arg base "$BASE" --arg design "$DESIGN" --arg ws "$WS" --arg pane "$PANE" \
   --arg orch "$ORCH_MODEL" --arg bs "$BS_MODEL" --arg advisor "$ADVISOR_MODEL" \
   --arg worker "$WORKER_MODEL" --arg review "$REVIEW_MODEL" --arg execution "$EXECUTION" \
   --argjson given "$given_json" --argjson map_only "$MAP_ONLY" --arg now "$(herd_now)" '
   def given_or_null: if . == "" then null else . end;
-  {slug: $slug, root: $root, loop_dir: $loop_dir, engine_version: $engine_version,   # loop_dir: provenance only
+  {slug: $slug, root: $root, loop_dir: $loop_dir, engine_version: $engine_version, agent: $agent,   # loop_dir: provenance only
    base: $base, stack_tip: $base, design_worktree: $design,
    workspace_id: $ws, orchestrator_pane: $pane,
    models: {orchestrator: $orch, brainstorm: $bs, advisor: $advisor},
