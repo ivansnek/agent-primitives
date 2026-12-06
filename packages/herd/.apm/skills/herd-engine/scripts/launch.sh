@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Launcher for /execute-plans (spec §6).
-# usage: launch.sh [--dry-run] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] PLAN.md [PLAN.md ...]
+# usage: launch.sh [--dry-run] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] [--agent claude|codex] PLAN.md [PLAN.md ...]
 #        launch.sh [--dry-run] --resume SLUG
 #   models default to fable (orchestrator), sonnet (plan worker), sonnet (reviewer); pinned at launch
 #   the security auditor (after each plan, before its review) runs on the reviewer's model
+#   agent defaults to claude; codex has no model defaults; pinned at launch
 #   execution defaults to linear (the worker implements every task); subagent = a subagent per task; pinned at launch
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 DRY_RUN=0; RESUME=""; BASE=""; SLUG=""; PLANS=()
-ORCH_MODEL=""; PLAN_MODEL=""; REVIEW_MODEL=""; EXECUTION=""
+ORCH_MODEL=""; PLAN_MODEL=""; REVIEW_MODEL=""; EXECUTION=""; AGENT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
@@ -20,7 +21,8 @@ while [ $# -gt 0 ]; do
     --worker-model) PLAN_MODEL="${2:?--worker-model needs a model}"; herd_validate_model "$1" "$PLAN_MODEL"; shift ;;
     --review-model) REVIEW_MODEL="${2:?--review-model needs a model}"; herd_validate_model "$1" "$REVIEW_MODEL"; shift ;;
     --execution) EXECUTION="$(herd_execution_mode "${2:?--execution needs a mode}")"; shift ;;
-    -h|--help) sed -n '3,7p' "$0"; exit 0 ;;
+    --agent) AGENT="$(herd_validate_agent "${2:?--agent needs claude or codex}")"; shift ;;
+    -h|--help) sed -n '3,8p' "$0"; exit 0 ;;
     --*) herd_die "unknown option: $1" ;;
     *) PLANS+=("$1") ;;
   esac
@@ -37,9 +39,11 @@ report() {   # report RUN_JSON
   local j="$1" slug ws wt run_dir branch n
   slug="$(herd_ledger_get "$j" .slug)"; ws="$(herd_ledger_get "$j" .workspace_id)"; wt="$(herd_ledger_get "$j" .worktree)"
   branch="$(herd_ledger_get "$j" .branch)"; run_dir="$(dirname "$j")"; n="$(herd_ledger_get "$j" '.plans | length')"
-  local orch_model plan_model review_model execution
+  local orch_model plan_model review_model execution agent
   orch_model="$(herd_ledger_get "$j" .models.orchestrator)"; plan_model="$(herd_ledger_get "$j" .models.plan)"
   review_model="$(herd_ledger_get "$j" .models.review)"; execution="$(herd_ledger_execution "$j")"
+  agent="$(herd_ledger_agent "$j")"
+  orch_model="$(herd_model_label "$orch_model")"; plan_model="$(herd_model_label "$plan_model")"; review_model="$(herd_model_label "$review_model")"
   cat <<EOF
 herd: run '$slug' launched — $n plan(s)
   branch        $branch  (base $(herd_ledger_get "$j" .base))
@@ -48,7 +52,9 @@ herd: run '$slug' launched — $n plan(s)
   orchestrator  $slug-orch ($orch_model)     herdr agent focus $slug-orch
   workers       $slug-plan-N ($plan_model) / $slug-audit-N ($review_model) / $slug-rev-N ($review_model), one tab each
   execution     $execution
+$([ "$agent" = codex ] && echo "  agent         codex")
   run dir       $run_dir  (run.json ledger, briefs, sentinels, orchestrator.log)
+$([ "$agent" = codex ] && echo "  push          git push is blocked in this worktree; push the branch from $(herd_ledger_get "$j" .root)")
   plans
 $(jq -r '.plans[] | "    \(.index). \(.title)"' "$j")
   watch         herdr agent list | jq '.result.agents[] | {name, agent_status}'
@@ -64,6 +70,7 @@ if [ -n "$RESUME" ]; then
   [ -z "$ORCH_MODEL$PLAN_MODEL$REVIEW_MODEL" ] || herd_die "--resume takes no model flags: models are pinned at launch (see .models in run.json)"
   # Same pin: a worker already mid-plan was briefed under the launch approach.
   [ -z "$EXECUTION" ] || herd_die "--resume takes no --execution: the approach is pinned at launch (see .execution in run.json)"
+  [ -z "$AGENT" ] || herd_die "--resume takes no --agent: the agent is pinned at launch (see .agent in run.json)"
   herd_validate_slug "$RESUME"
   RUN_DIR="$RUNS_DIR/$RESUME"; RUN_JSON="$RUN_DIR/run.json"
   [ -f "$RUN_JSON" ] || herd_die "no run ledger at $RUN_JSON"
@@ -74,10 +81,13 @@ if [ -n "$RESUME" ]; then
   WS="$(herd_ledger_get "$RUN_JSON" .workspace_id)"; WT="$(herd_ledger_get "$RUN_JSON" .worktree)"
   MODEL="$(herd_ledger_get "$RUN_JSON" .models.orchestrator)"
   [ -d "$WT" ] || herd_die "worktree missing: $WT"
+  herd_use_agent "$(herd_ledger_agent "$RUN_JSON")"
+  herd_session_flags "$MODEL"
+  [ "$HERD_AGENT" != codex ] || herd_codex_deny_check "$ROOT" "$(herd_ledger_get "$RUN_JSON" .branch)"
   if [ "$DRY_RUN" = 1 ]; then
     echo "DRY-RUN: re-render $RUN_DIR/orchestrator.md from $HERD_TEMPLATES_DIR/orchestrator.tmpl.md"
     echo "DRY-RUN: $HERDR_BIN tab create --workspace $WS --cwd $WT --label orchestrator --no-focus"
-    echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind claude --pane <pane> --timeout 120000 -- --model $MODEL --permission-mode bypassPermissions"
+    echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind $HERD_AGENT --pane <pane> --timeout 120000 -- ${HERD_FLAGS[*]}"
     echo "DRY-RUN: $HERDR_BIN agent prompt $ORCH \"Resume the herd run: read $RUN_DIR/orchestrator.md and follow it exactly. Run dir: $RUN_DIR\""
     exit 0
   fi
@@ -98,7 +108,8 @@ if [ -n "$RESUME" ]; then
   PANE="$(herd_json_field "$tab_json" '.result.root_pane.pane_id')"
   [ -n "$PANE" ] || herd_die "unexpected tab create response: $tab_json"
   herd_ledger_set_str "$RUN_JSON" .orchestrator_pane "$PANE"
-  herd_agent_start "$ORCH" "$PANE" -- --model "$MODEL" --permission-mode bypassPermissions >/dev/null || herd_die "could not start $ORCH in $PANE"
+  [ "$HERD_AGENT" != codex ] || herd_push_block "$WT" "$RESUME" || herd_die "could not block git push in $WT"
+  herd_agent_start "$ORCH" "$PANE" -- "${HERD_FLAGS[@]}" >/dev/null || herd_die "could not start $ORCH in $PANE"
   # A watcher started right after this resume must not read the old failure. Cleared before the
   # prompt: until then the new orchestrator writes nothing.
   if [ "$(herd_ledger_get "$RUN_JSON" .status)" = failed ]; then
@@ -111,14 +122,18 @@ if [ -n "$RESUME" ]; then
 fi
 
 # ---------------------------------------------------------------- new run: preflight
-[ ${#PLANS[@]} -gt 0 ] || herd_die "usage: launch.sh [--dry-run] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] PLAN.md..."
-: "${ORCH_MODEL:=$HERD_DEFAULT_ORCHESTRATOR_MODEL}" "${PLAN_MODEL:=$HERD_DEFAULT_PLAN_MODEL}" "${REVIEW_MODEL:=$HERD_DEFAULT_REVIEW_MODEL}"
+[ ${#PLANS[@]} -gt 0 ] || herd_die "usage: launch.sh [--dry-run] [--base BRANCH] [--slug SLUG] [--orchestrator-model M] [--worker-model M] [--review-model M] [--execution linear|subagent] [--agent claude|codex] PLAN.md..."
+herd_use_agent "${AGENT:-$HERD_DEFAULT_AGENT}"
+if [ "$HERD_AGENT" = claude ]; then
+  : "${ORCH_MODEL:=$HERD_DEFAULT_ORCHESTRATOR_MODEL}" "${PLAN_MODEL:=$HERD_DEFAULT_PLAN_MODEL}" "${REVIEW_MODEL:=$HERD_DEFAULT_REVIEW_MODEL}"
+fi
 : "${EXECUTION:=$HERD_DEFAULT_EXECUTION}"
 herd_server_running || herd_die "herdr server is not running (check: herdr status)"
 [ -n "$BASE" ] || BASE="$(herd_config_get "$ROOT" .defaultBase "")"
 [ -n "$BASE" ] || BASE="$(git branch --show-current)"
 [ -n "$BASE" ] || herd_die "detached HEAD: pass --base BRANCH"
 git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || herd_die "base ref not found: $BASE"
+[ "$HERD_AGENT" != codex ] || herd_codex_deny_check "$ROOT" "$BASE"
 
 ABS_PLANS=(); REL_PLANS=(); TITLES=()
 for p in "${PLANS[@]}"; do
@@ -136,14 +151,17 @@ BRANCH="feat/$SLUG"; WT="$ROOT/.claude/worktrees/$SLUG"; RUN_DIR="$RUNS_DIR/$SLU
 [ ! -e "$RUN_JSON" ] || herd_die "run ledger already exists: $RUN_JSON (use --resume $SLUG or pass --slug)"
 ! herd_agent_live "$ORCH" || herd_die "agent $ORCH is already live"
 
+herd_session_flags "$ORCH_MODEL"
 if [ "$DRY_RUN" = 1 ]; then
   echo "DRY-RUN: slug=$SLUG base=$BASE branch=$BRANCH worktree=$WT run_dir=$RUN_DIR"
-  echo "DRY-RUN: models orchestrator=$ORCH_MODEL plan=$PLAN_MODEL review=$REVIEW_MODEL"
+  [ "$HERD_AGENT" != codex ] || echo "DRY-RUN: agent=codex"
+  echo "DRY-RUN: models orchestrator=$(herd_model_label "$ORCH_MODEL") plan=$(herd_model_label "$PLAN_MODEL") review=$(herd_model_label "$REVIEW_MODEL")"
   echo "DRY-RUN: execution=$EXECUTION"
   for i in "${!REL_PLANS[@]}"; do echo "DRY-RUN: plan $((i + 1)): ${REL_PLANS[$i]} — ${TITLES[$i]}"; done
   echo "DRY-RUN: $HERDR_BIN worktree create --cwd $ROOT --branch $BRANCH --base $BASE --path $WT --label herd:$SLUG --no-focus"
+  [ "$HERD_AGENT" != codex ] || echo "DRY-RUN: block git push in $WT"
   echo "DRY-RUN: write $RUN_JSON and render $RUN_DIR/orchestrator.md"
-  echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind claude --pane <root_pane> --timeout 120000 -- --model $ORCH_MODEL --permission-mode bypassPermissions"
+  echo "DRY-RUN: $HERDR_BIN agent start $ORCH --kind $HERD_AGENT --pane <root_pane> --timeout 120000 -- ${HERD_FLAGS[*]}"
   echo "DRY-RUN: $HERDR_BIN agent prompt $ORCH \"Read $RUN_DIR/orchestrator.md and follow it exactly. Run dir: $RUN_DIR\""
   exit 0
 fi
@@ -163,12 +181,12 @@ plans_json="$(for i in "${!ABS_PLANS[@]}"; do
 done | jq -s '.')"
 jq -n --arg slug "$SLUG" --arg root "$ROOT" --arg herd_dir "$HERD_DIR" --arg engine_version "$(herd_engine_version)" \
   --arg worktree "$WT" --arg base "$BASE" \
-  --arg orch_model "$ORCH_MODEL" --arg plan_model "$PLAN_MODEL" --arg review_model "$REVIEW_MODEL" --arg execution "$EXECUTION" \
+  --arg orch_model "$ORCH_MODEL" --arg plan_model "$PLAN_MODEL" --arg review_model "$REVIEW_MODEL" --arg execution "$EXECUTION" --arg agent "$HERD_AGENT" \
   --arg branch "$BRANCH" --arg ws "$WS" --arg pane "$PANE" --argjson plans "$plans_json" --arg now "$(herd_now)" '{
   slug:$slug, root:$root, herd_dir:$herd_dir, engine_version:$engine_version,   # herd_dir: provenance only, never resolved from
   worktree:$worktree, base:$base, branch:$branch,
   workspace_id:$ws, orchestrator_pane:$pane,
-  models:{orchestrator:$orch_model, plan:$plan_model, review:$review_model}, execution:$execution,
+  models:{orchestrator:$orch_model, plan:$plan_model, review:$review_model}, execution:$execution, agent:$agent,
   status:"created", failed_stage:null, prep:{status:"pending", finished_at:null},
   plans:$plans, created_at:$now, updated_at:$now}' > "$RUN_JSON"
 "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/orchestrator.tmpl.md" SLUG="$SLUG" TOTAL="${#ABS_PLANS[@]}" RUN_DIR="$RUN_DIR" \
@@ -177,6 +195,7 @@ jq -n --arg slug "$SLUG" --arg root "$ROOT" --arg herd_dir "$HERD_DIR" --arg eng
   EXECUTION="$EXECUTION" REVIEW_STANDARDS="$REVIEW_STANDARDS" SECURITY_STANDARDS="$SECURITY_STANDARDS" > "$RUN_DIR/orchestrator.md"
 : > "$RUN_DIR/orchestrator.log"
 
-herd_agent_start "$ORCH" "$PANE" -- --model "$ORCH_MODEL" --permission-mode bypassPermissions >/dev/null || herd_die "could not start $ORCH in $PANE (run dir kept: $RUN_DIR; retry with --resume $SLUG)"
+[ "$HERD_AGENT" != codex ] || herd_push_block "$WT" "$SLUG" || herd_die "could not block git push in $WT (run dir kept: $RUN_DIR; retry with --resume $SLUG)"
+herd_agent_start "$ORCH" "$PANE" -- "${HERD_FLAGS[@]}" >/dev/null || herd_die "could not start $ORCH in $PANE (run dir kept: $RUN_DIR; retry with --resume $SLUG)"
 "$HERDR_BIN" agent prompt "$ORCH" "Read $RUN_DIR/orchestrator.md and follow it exactly. Run dir: $RUN_DIR" >/dev/null
 report "$RUN_JSON"
