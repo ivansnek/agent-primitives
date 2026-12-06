@@ -334,6 +334,57 @@ herd_worker_flags() {                                                # MODEL ROO
   esac
 }
 
+# ---- codex guardrails ----------------------------------------------------------
+# Codex has no per-command deny list on its command line, so a codex run gets a git-level
+# push block and a launch refusal in place of the Claude flags.
+
+# Point every remote's push URL at a dead scheme, in this worktree's own config only.
+# Known limit: `git push <explicit-url>` bypasses it.
+herd_push_block() {                                                  # WORKTREE SLUG
+  local wt="$1" slug="$2" name
+  git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || { herd_log "push block: not a git worktree: $wt"; return 1; }
+  git -C "$wt" config extensions.worktreeConfig true \
+    || { herd_log "push block: cannot enable worktree config in $wt"; return 1; }
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    git -C "$wt" config --worktree --replace-all "remote.$name.pushurl" "herd-push-blocked://run-$slug" \
+      || { herd_log "push block: cannot block remote $name in $wt"; return 1; }
+  done < <(git -C "$wt" remote)
+  return 0
+}
+
+herd_codex_deny_list() { herd_config_array "$1" .disallowedTools; }  # ROOT -> one entry per line
+
+# Refuse to launch codex when the repo denies tools but no committed *.rules file backs them.
+herd_codex_deny_check() {                                            # ROOT [REF]
+  local root="$1" ref="${2:-HEAD}" entries e inner
+  entries="$(herd_codex_deny_list "$root")"
+  [ -n "$entries" ] || return 0
+  git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep -q '\.rules$' && return 0
+  local re='^Bash\(([A-Za-z0-9_./:@=+-]+( [A-Za-z0-9_./:@=+-]+)*)\)$'
+  local rules=() skipped=() w words
+  herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line:"
+  while IFS= read -r e; do
+    herd_log "  $e"
+    if [[ "$e" =~ $re ]]; then
+      inner="${BASH_REMATCH[1]}"; inner="${inner%:\*}"
+      read -ra words <<<"$inner"
+      local pat=""
+      for w in "${words[@]}"; do pat+="${pat:+,}\"$w\""; done
+      rules+=("prefix_rule(pattern=[$pat], decision=\"forbidden\")")
+    else
+      skipped+=("$e")
+    fi
+  done <<<"$entries"
+  if [ "${#rules[@]}" -gt 0 ]; then
+    herd_log "suggested .codex/rules/herd.rules, to commit on $ref:"
+    for e in "${rules[@]}"; do herd_log "  $e"; done
+  fi
+  for e in ${skipped[@]+"${skipped[@]}"}; do herd_log "no rule suggested for: $e"; done
+  herd_die "codex: commit a *.rules file under .codex/rules/ before launching with --agent codex"
+}
+
 # The output style appended to PLAN workers' system prompt, from the repo profile. Empty when
 # the repo configures none — style is an operator preference, not an engine property. (How the
 # plan is executed is the engine's: see herd_execution_rules.)
