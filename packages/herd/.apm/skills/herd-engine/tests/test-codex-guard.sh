@@ -65,8 +65,11 @@ assert_contains "$msg" "  Bash(supabase db:*)" "the uncovered entry is named"
 assert_contains "$msg" 'prefix_rule(pattern=["supabase","db"], decision="forbidden")' "and its rule line shown"
 assert_not_contains "$msg" "  Bash(pnpm db:reset)" "a covered entry is not named"
 # an allow rule, or a commented-out rule, does not cover
-printf 'prefix_rule(pattern=["supabase","db"], decision="allow")\n# prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
-G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules3
+printf 'prefix_rule(pattern=["supabase","db"], decision="forbidden")\nprefix_rule(pattern=["pnpm","db:reset"], decision="allow")\n' > "$rd/.codex/rules/herd.rules"
+G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules3a
+assert_exit 1 herd_codex_deny_check "$rd"
+printf 'prefix_rule(pattern=["supabase","db"], decision="forbidden")\n# prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
+G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules3b
 assert_exit 1 herd_codex_deny_check "$rd"
 # all covered: passes, tolerant of spacing, line breaks and a shorter prefix
 printf 'prefix_rule(\n  pattern = [ "pnpm", "db:reset" ],\n  decision = "forbidden",\n)\nprefix_rule(pattern=["supabase"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
@@ -74,11 +77,38 @@ G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules4
 assert_exit 0 herd_codex_deny_check "$rd"
 assert_exit 0 herd_codex_deny_check "$rd" dev
 # the working tree is never read: an uncommitted covering file does not help an older ref
-G -C "$rd" branch old HEAD~4
+G -C "$rd" branch old HEAD~5
 assert_exit 1 herd_codex_deny_check "$rd" old
 # only untranslatable entries: any committed rules file passes, none refuses
 printf '{"version":1,"disallowedTools":["Edit(secrets/**)"]}\n' > "$rd/.claude/herd.config.json"
 assert_exit 0 herd_codex_deny_check "$rd"
 assert_exit 1 herd_codex_deny_check "$rd" old
+
+# ---- S1: a rule counts only when it really forbids the command
+rc_="$(make_repo)"; mkdir -p "$rc_/.codex/rules"; n_=0
+cov() {                                                              # commit TEXT as a rules file, read it back, test it
+  printf '%s\n' "$1" > "$rc_/.codex/rules/c.rules"; n_=$((n_ + 1))
+  G -C "$rc_" add -A; G -C "$rc_" commit -q -m "c$n_"
+  herd_codex_rule_covers "$(herd_codex_rules_text "$rc_" HEAD)" "git,push" && echo covered || echo no
+}
+assert_eq "$(cov 'prefix_rule(pattern=["git","push"], decision="forbidden")')" covered "control: a plain forbidden rule covers"
+assert_eq "$(cov 'prefix_rule(pattern=["git","push"], decision="allow", justification="force push is forbidden")')" no "the word in a justification is not the decision"
+assert_eq "$(cov $'prefix_rule(\n  pattern=["git","push"],\n  decision = "prompt",  # allow | prompt | forbidden\n)')" no "the word in a trailing comment is not the decision"
+assert_eq "$(cov 'prefix_rule(pattern=["git","push"], decision="prompt", justification="decision=\"forbidden\" later")')" no "a quoted decision text is not the decision"
+assert_eq "$(cov 'my_prefix_rule(pattern=["git"], decision="forbidden")')" no "prefix_rule is anchored on its left"
+assert_eq "$(cov 'prefix_rule(justification="old pattern=[git] dropped", pattern=["rm"], decision="forbidden")')" no "pattern= inside a string is not the pattern"
+assert_eq "$(cov 'prefix_rule(pattern=["git,push"], decision="forbidden")')" no "an element with a comma is not two words"
+assert_eq "$(cov 'prefix_rule(pattern=["gi t","push"], decision="forbidden")')" no "an element with a space is refused"
+assert_eq "$(cov 'prefix_rule(pattern=["git","push",], decision="forbidden")')" covered "a trailing comma is fine"
+assert_eq "$(cov $'prefix_rule(\n  pattern=["git","push"], # note\n  decision="forbidden",\n)')" covered "a trailing comment does not hide a real forbidden rule"
+# only files directly in .codex/rules/ count
+rn="$(make_repo)"; mkdir -p "$rn/.codex/rules/sub"
+printf 'prefix_rule(pattern=["git","push"], decision="forbidden")\n' > "$rn/.codex/rules/sub/x.rules"
+printf '{"version":1,"disallowedTools":["Bash(git push)"]}\n' > "$rn/.claude/herd.config.json"
+G -C "$rn" add -A; G -C "$rn" commit -q -m nested
+assert_exit 1 herd_codex_deny_check "$rn"
+printf 'prefix_rule(pattern=["git","push"], decision="forbidden")\n' > "$rn/.codex/rules/top.rules"
+G -C "$rn" add -A; G -C "$rn" commit -q -m top
+assert_exit 0 herd_codex_deny_check "$rn"
 
 finish

@@ -373,30 +373,54 @@ herd_brief_deny_text() {                                             # ROOT -> l
 # not cover them. Each entry that can be turned into a command prefix (Bash(words) or
 # Bash(words:*)) needs a forbidden prefix_rule for those words, or for a shorter prefix of them.
 # The rules are read from REF with git show, never from the working tree. Entries that cannot
-# be turned into a prefix (other tools, globs) are named but not required; when none can be,
-# any committed *.rules file passes, as before.
+# be turned into a prefix (other tools, globs) are not required, and are named with herd_log
+# whether or not the launch passes; when none can be, any committed *.rules file passes, as before.
 # [verify] Codex's rules syntax is not verified here. The match is a text check on the words
 # inside a prefix_rule(...) pattern=[...] list, tolerant of quotes, spacing, line breaks and
 # comments. It does not parse the language and does not know whether Codex enforces the rule.
-herd_codex_rules_text() {                                            # ROOT REF -> rules files' text
+herd_codex_rules_files() {                                           # ROOT REF -> *.rules blobs directly in .codex/rules/
+  git -C "$1" ls-tree "$2" -- .codex/rules/ 2>/dev/null \
+    | awk -F'\t' '$1 ~ / blob / && $2 ~ /\.rules$/ { print $2 }' || true
+}
+
+herd_codex_rules_text() {                                            # ROOT REF -> rules files' text, comments removed
   local root="$1" ref="$2" f
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    git -C "$root" show "$ref:$f" 2>/dev/null | grep -v '^[[:space:]]*#' || true
-  done < <(git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep '\.rules$' || true)
+    # drop a # comment that is outside quotes, whole-line or trailing
+    git -C "$root" show "$ref:$f" 2>/dev/null | awk '{
+      q = ""; out = ""
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (q == "" && c == "#") break
+        if (q == "" && (c == "\"" || c == "\047")) q = c
+        else if (q != "" && c == q) q = ""
+        out = out c
+      }
+      print out
+    }' || true
+  done < <(herd_codex_rules_files "$root" "$ref")
 }
 
 # 0 when the rules text has a forbidden prefix_rule whose pattern is WORDS or a prefix of it.
 herd_codex_rule_covers() {                                           # TEXT COMMA_WORDS
-  local text="$1" want="$2" blk pat
+  local text="$1" want="$2" blk pat inner
   text="$(printf '%s' "$text" | tr '\n' ' ')"
-  local re_rule='prefix_rule\(([^)]*)\)' re_pat='pattern[[:space:]]*=[[:space:]]*\[([^]]*)\]'
+  local q1='"[^"[:space:],]+"' q2="'[^'[:space:],]+'" el
+  el="($q1|$q2)"
+  local re_rule='(^|[^A-Za-z0-9_])prefix_rule\(([^)]*)\)'
+  local re_dec='(^|,)[[:space:]]*decision[[:space:]]*=[[:space:]]*("forbidden"|'"'forbidden'"')[[:space:]]*(,|$)'
+  local re_pat='(^|,)[[:space:]]*pattern[[:space:]]*=[[:space:]]*\[([^]]*)\]'
+  local re_list="^[[:space:]]*$el([[:space:]]*,[[:space:]]*$el)*[[:space:]]*,?[[:space:]]*\$"
   while [[ "$text" =~ $re_rule ]]; do
-    blk="${BASH_REMATCH[1]}"
+    blk="${BASH_REMATCH[2]}"
     text="${text#*"${BASH_REMATCH[0]}"}"
-    [[ "$blk" =~ forbidden ]] || continue
+    [[ "$blk" =~ $re_dec ]] || continue
     [[ "$blk" =~ $re_pat ]] || continue
-    pat="$(printf '%s' "${BASH_REMATCH[1]}" | tr -d "\"' \t")"
+    inner="${BASH_REMATCH[2]}"
+    [[ "$inner" =~ $re_list ]] || continue           # an element with a comma or space inside is not a word
+    pat="$(printf '%s' "$inner" | tr -d "\"' \t")"
+    pat="${pat%,}"
     [ -n "$pat" ] || continue
     case "$want," in "$pat",*) return 0 ;; esac
   done
@@ -428,7 +452,7 @@ herd_codex_deny_check() {                                            # ROOT [REF
   done <<<"$entries"
   if [ "$translatable" -eq 0 ]; then
     [ -n "$text" ] && return 0
-    git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep -q '\.rules$' && return 0
+    [ -n "$(herd_codex_rules_files "$root" "$ref")" ] && return 0
   elif [ "${#uncovered[@]}" -eq 0 ]; then
     return 0
   fi
