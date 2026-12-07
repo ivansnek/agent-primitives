@@ -28,6 +28,7 @@ Each row is something the engine assumes about Codex or herdr. Run the check, wr
 | Multi-agent support is on by default, or it needs `[features] multi_agent = true` in `~/.codex/config.toml` | In a Codex session with no config change, ask it to dispatch a subagent. If that fails, add the feature flag and try again | |
 | `.agents/skills/herd-engine/scripts/launch.sh --agent codex --dry-run <plan.md>` runs from the repo root, both typed in a terminal and when Codex is asked to run it with approvals off | Run it by hand, then ask a Codex session started with the bypass flag to run the same command, and compare the output | |
 | A Codex session can be asked to use a skill whose frontmatter says `disable-model-invocation: true` (information only: the documented Codex entry point is the launcher script run directly, which does not depend on this) | If the engine skills carry that frontmatter, ask a Codex session to use one by name and record whether it does | |
+| APM deploys `agents/openai.yaml` with each engine skill for the Codex target, and Codex does not invoke the skill implicitly | After `apm install --target codex`, confirm `.agents/skills/herd-engine/agents/openai.yaml` exists, then give Codex a task the skill description matches without naming the skill and record whether it loads it | |
 
 ## Checklist
 

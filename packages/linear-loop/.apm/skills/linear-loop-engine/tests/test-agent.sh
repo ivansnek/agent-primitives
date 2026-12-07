@@ -270,4 +270,6 @@ assert_contains "$skill" "run it only on issues from authors you trust" "trust w
 assert_contains "$skill" "permissions bypassed" "trust warning names the bypass"
 assert_contains "$prompt" "--agent claude|codex" "prompt documents the flag"
 assert_contains "$prompt" '[--agent <claude|codex>]' "argument hint has the flag"
+guard="$(cat "$LOOP/agents/openai.yaml" 2>/dev/null || true)"
+assert_contains "$guard" "allow_implicit_invocation: false" "codex may not invoke the engine skill on its own"
 finish

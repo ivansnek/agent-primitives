@@ -20,8 +20,10 @@ plan through herd's `launch.sh`.
 
 Run this from the repo root, typed in a terminal or handed to Codex as a command. It needs no
 skill invocation: this skill carries `disable-model-invocation: true` (it stops Claude loading
-this reference on its own), APM copies it through for Codex, and what Codex does with that flag
-is unverified, so invoking the skill must not be the only door. `--map-only ENG-1` and
+this reference on its own), and `agents/openai.yaml` sets `allow_implicit_invocation: false` so
+Codex should load the skill only when the user names it. That is unverified on a real Codex, so
+invoking the skill must not be the only door; the documented entry point is the launcher script
+run directly. `--map-only ENG-1` and
 `--resume <slug>` work the same way. APM 0.31 deploys no prompt files for Codex and the whole
 skill directory lands under `.agents/skills/linear-loop-engine/`, so this section stands alone.
 
@@ -168,7 +170,7 @@ The package relies on these unverified facts:
 - `/exit` and `/compact` exist in Codex.
 - A subagent can be spawned with a clean context and a chosen model.
 - A foreground command may run for 300 s.
-- `disable-model-invocation` in this skill's frontmatter does not hide it from Codex.
+- `agents/openai.yaml` sets `allow_implicit_invocation: false`, so Codex should load this skill only when the user names it (unverified).
 
 ## Layout
 

@@ -40,4 +40,5 @@ assert_contains "$verify" "Codex CLI version" "checklist records what it was run
 assert_eq "$(grep -c '^- \[ \] ' <<<"$verify")" "7" "checklist has the spec's seven items, all unticked"
 assert_contains "$verify" "The Codex path is unverified" "checklist names the README sentence to change"
 assert_contains "$verify" "--dangerously-bypass-approvals-and-sandbox" "checklist names the flags to confirm"
+assert_contains "$verify" "agents/openai.yaml" "checklist covers the Codex invocation guard"
 finish
