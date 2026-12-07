@@ -10,6 +10,7 @@
 #   unit-start ID | restart ID | finish-agent ID | bump ID COUNTER | check-bs ID | archive ID
 #   outbox-next ID | inbox-write ID NN FILE | inbox-delivered ID NN | adr-next
 #   prompt-wait NAME TEXT [TIMEOUT_MS] | wait NAME [TIMEOUT_MS] | screen NAME [LINES] | keys NAME KEY...
+#   (wait and prompt-wait may print TIMEOUT (8))
 #   exec ID | exec-resume ID | herd-status ID | unit-done ID | unit-skip ID
 # Every ledger write bumps updated_at and re-renders PROGRESS.md. Unit text (titles, rulings,
 # notes) is untrusted: it reaches jq through --arg/--argjson/files only. JQ and JQ_PATH
@@ -29,6 +30,7 @@ need() {                     # COUNT MIN SYNOPSIS
   [ "$1" -ge "$2" ] || herd_die "loop: usage: loop.sh RUN_DIR $3"
 }
 SLUG="$(L .slug)"
+herd_use_agent "$(herd_ledger_agent "$RUN_JSON")"
 
 # A unit as the ledger first holds it. Input: the fields a map or a slice provides.
 UNIT_DEF='def new_unit($slug):
@@ -365,9 +367,25 @@ check_bs() {                 # ID -> DONE (0) | FAILED + text (2) | NONE why (3)
     "$HERDR_BIN" agent read "$(unit_get "$I" .agent)" --source visible 2>/dev/null || true
     exit 3
   fi
-  want="$(herd_model_family "$(L .models.brainstorm)")"
-  line="$(head -1 "$UDIR/bs.done" | tr '[:upper:]' '[:lower:]')"
-  case "$line" in model:*"$want"*) ;; *) echo "FAILED model-mismatch"; exit 2 ;; esac
+  if herd_model_gate_enabled; then
+    want="$(herd_model_family "$(L .models.brainstorm)")"
+    line="$(head -1 "$UDIR/bs.done" | tr '[:upper:]' '[:lower:]')"
+    case "$line" in model:*"$want"*) ;; *) echo "FAILED model-mismatch"; exit 2 ;; esac
+  fi
+  if [ "$HERD_AGENT" = codex ]; then
+    # codex has no deny list: the design worktree is checked for what the brainstormer must not do
+    local wt base head
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+    wt="$(design_worktree)" || exit 1
+    base="$(unit_get "$I" '.bs_head // ""')"
+    head="$(git -C "$wt" rev-parse HEAD)"
+    if [ -n "$base" ] && [ "$head" != "$base" ]; then
+      echo "FAILED git-write"; echo "HEAD moved in the design worktree: $base -> $head"; exit 2
+    fi
+    if ! git -C "$wt" diff --cached --quiet; then
+      echo "FAILED git-write"; echo "files are staged in the design worktree"; exit 2
+    fi
+  fi
   spec="$(sentinel_value "$UDIR/bs.done" spec)"
   plan="$(sentinel_value "$UDIR/bs.done" plan)"
   adrs="$(sentinel_value "$UDIR/bs.done" adrs)"
@@ -445,12 +463,12 @@ render_brief() {             # (after unit_ctx) -> brief path
     || herd_die "loop: could not render the brief: $out"
   printf '%s\n' "$out"
 }
-start_agent() {              # NAME PANE [extra claude args...]
+start_agent() {              # NAME PANE [extra agent args...]
   local name="$1" pane="$2"; shift 2
   herd_worker_flags "$(L .models.brainstorm)" "$(L .root)"
   # appended to herd's flags, which end in --disallowedTools: the brainstormer writes no git state
-  HERD_FLAGS+=("Bash(git commit:*)" "Bash(git add:*)" "Bash(git checkout:*)" "Bash(git switch:*)"
-    "Bash(git stash:*)" "Bash(git reset:*)")
+  herd_flags_add_deny "Bash(git commit:*)" "Bash(git add:*)" "Bash(git checkout:*)" "Bash(git switch:*)" \
+    "Bash(git stash:*)" "Bash(git reset:*)"
   herd_agent_start "$name" "$pane" -- "$@" "${HERD_FLAGS[@]}" >/dev/null
 }
 record_session() {           # NAME (after unit_ctx)
@@ -481,8 +499,8 @@ unit_start() {               # ID -> brief path
     herd_die "loop: could not start $name in $pane"
   fi
   write "started $name in $pane" \
-    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .phase = "brainstorming")' \
-    --argjson i "$I" --arg pane "$pane" --arg tab "$tab" --arg base "$tip"
+    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .bs_head = $head | .phase = "brainstorming")' \
+    --argjson i "$I" --arg pane "$pane" --arg tab "$tab" --arg base "$tip" --arg head "$sha"
   record_session "$name"
   printf '%s\n' "$brief"
 }
@@ -496,7 +514,7 @@ restart_unit() {             # ID -> brief path | RESTART-LIMIT (6)
   if herd_agent_live "$name"; then herd_agent_exit "$name" || herd_die "loop: could not exit $name"; fi
   rm -f "$UDIR/bs.done" "$UDIR/bs.failed"      # a stale sentinel would speak for the previous attempt
   brief="$(render_brief)" || exit 1            # the design worktree is left as it is
-  if [ -n "$sid" ] && start_agent "$name" "$pane" --resume "$sid"; then :
+  if [ -n "$sid" ] && herd_resume_args "$sid" && start_agent "$name" "$pane" "${HERD_RESUME[@]}"; then :
   else
     start_agent "$name" "$pane" || herd_die "loop: could not restart $name"
     write "" '.units[$i].session_id = null' --argjson i "$I"
@@ -615,6 +633,7 @@ exec_unit() {                # ID -> HERD-RUN line
     v="$(L ".herd.${flag%%:*} // \"\"")"
     [ -z "$v" ] || flags+=("${flag#*:}" "$v")
   done
+  [ "$HERD_AGENT" = claude ] || flags+=(--agent "$HERD_AGENT")
 
   herd_launch --slug "$USLUG" --base "$tip" ${flags[@]+"${flags[@]}"} "$PLAN"
   exec_record "base $tip"

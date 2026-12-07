@@ -105,4 +105,58 @@ out="$(W 0 "$st")" && rc=0 || rc=$?
 assert_eq "$out $rc" "TIMEOUT 8" "corrupt state on a running ledger starts over"
 jq -e . "$st" >/dev/null && ok=valid || ok=invalid; assert_eq "$ok" "valid" "and is rewritten as JSON"
 assert_exit 1 "$LOOP/scripts/wait-run.sh" "$j" x-orch 5                # three arguments is a usage error
+
+# ---- loop.sh on a codex run -------------------------------------------------------
+cx() {  # a mapped run pinned to codex with unpinned models; sets r run u wt L
+  use_fake_herdr; r="$(make_repo)"; run="$(make_loop_run "$r")"; wt="$r/.claude/worktrees/eng-1-loop-design"
+  jq '.agent="codex" | .models={orchestrator:"",brainstorm:"",advisor:""}' "$run/run.json" > "$r/t" && mv "$r/t" "$run/run.json"
+  L() { "$LOOP/scripts/loop.sh" "$run" "$@"; }; u="$run/units/eng-12"; mkdir -p "$u"; printf '# t\n' > "$u/issue.md"
+}
+cx; L unit-start ENG-12 >/dev/null
+start="$(grep 'agent start' "$FAKE_HERDR_LOG")"
+assert_contains "$start" "agent start eng-1-loop-bs-eng-12 --kind codex" "brainstormer is a codex session"
+assert_contains "$start" "-- --dangerously-bypass-approvals-and-sandbox" "unpinned: no model flag"
+assert_not_contains "$start" "disallowedTools" "no claude deny list"; assert_not_contains "$start" "Bash(" "no claude patterns"
+assert_eq "$(L unit ENG-12 | jq -r .bs_head)" "$(git -C "$wt" rev-parse HEAD)" "baseline recorded at unit-start"
+sid="$(L unit ENG-12 | jq -r .session_id)"
+: > "$FAKE_HERDR_LOG"; L restart ENG-12 >/dev/null
+assert_contains "$(grep 'agent start' "$FAKE_HERDR_LOG" | head -1)" "-- resume $sid --dangerously-bypass-approvals-and-sandbox" "restart resumes the codex way"
+sentinel() { mkdir -p "$r/docs/superpowers/specs" "$r/docs/superpowers/plans"; : > "$r/docs/superpowers/specs/s.md"; echo docs/superpowers/specs/s.md > "$r/docs/superpowers/plans/p.md"
+  printf 'model: unknown\nspec: docs/superpowers/specs/s.md\nplan: docs/superpowers/plans/p.md\nadrs: none\n' > "$u/bs.done"; }
+sentinel; out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$rc" 0 "codex: an unknown model line is not a mismatch"
+printf x > "$wt/staged.txt"; git -C "$wt" add staged.txt
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a staged file fails the unit"
+git -C "$wt" reset -q; rm "$wt/staged.txt"
+git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a moved HEAD fails the unit"
+L restart ENG-12 >/dev/null; sentinel
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?;  assert_eq "$rc" 2 "restart does not launder a moved HEAD"
+cx; L unit-start ENG-12 >/dev/null; L unit-set ENG-12 .bs_head null; sentinel
+assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
+printf x > "$wt/s.txt"; git -C "$wt" add s.txt; assert_exit 2 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
+cx; L unit-start ENG-12 >/dev/null; sentinel; printf x > "$r/own.txt"; git -C "$r" add own.txt
+assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
+# a claude run never runs the git-write check and keeps its model gate
+use_fake_herdr; r="$(make_repo)"; run="$(make_loop_run "$r")"; wt="$r/.claude/worktrees/eng-1-loop-design"
+L() { "$LOOP/scripts/loop.sh" "$run" "$@"; }; u="$run/units/eng-12"; mkdir -p "$u"; printf '# t\n' > "$u/issue.md"
+L unit-start ENG-12 >/dev/null; sentinel; out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$out $rc" "FAILED model-mismatch 2" "claude keeps the model gate"
+sed -i.bak '1s/.*/model: fable/' "$u/bs.done"; printf x > "$wt/s.txt"; git -C "$wt" add s.txt
+assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
+# exec passes --agent to herd only on codex
+exec_ready() {  # on the current run: a planning ENG-12 with a spec and plan, as test-loop-exec.sh sets one up
+  local spec=docs/superpowers/specs/x-design.md plan=docs/superpowers/plans/x-phase-1-shell.md
+  mkdir -p "$r/docs/superpowers/specs" "$r/docs/superpowers/plans"; : > "$r/$spec"; : > "$r/$plan"
+  L unit-set ENG-10 . "$(L unit ENG-10 | jq '.phase="done"')"
+  L unit-set ENG-12 . "$(L unit ENG-12 | jq --arg s "$spec" --arg p "$plan" '.spec=$s | .plan=$p | .phase="planning"')"
+}
+cx; exec_ready; L exec ENG-12 >/dev/null
+assert_eq "$(jq -r .agent "$r/.claude/herd-runs/eng-12/run.json")" codex "herd run follows the loop's agent"
+use_fake_herdr; r="$(make_repo)"; run="$(make_loop_run "$r")"
+L() { "$LOOP/scripts/loop.sh" "$run" "$@"; }; exec_ready; L exec ENG-12 >/dev/null
+assert_eq "$(jq -r .agent "$r/.claude/herd-runs/eng-12/run.json")" claude "a claude run launches herd as claude"
+assert_contains "$(grep 'agent start eng-12-orch' "$FAKE_HERDR_LOG")" "--kind claude" "claude herd orchestrator"
 finish
