@@ -136,7 +136,8 @@ a sandbox: run it only on issues from authors you trust.
   refuses otherwise, naming each uncovered entry and the line to add. The check is a text match
   on the words inside the rule's `pattern=[...]` (a shorter pattern also covers), not a parse of
   the rules language, and it does not know whether Codex enforces the rule. Entries that are not
-  Bash prefixes (other tools, globs) are named but not required. Only files directly in `.codex/rules/` count.
+  Bash prefixes (other tools, globs) are not required, and are named in the launch log whether it
+  passes or refuses. Only files directly in `.codex/rules/` count.
 - **Brainstormer git rules.** Codex has no per-command denies for the brainstormer, so
   `check-bs` replaces them. In the design worktree it prints `FAILED git-write` when HEAD moved
   from the baseline `.units[].bs_head`, when files are staged, or when no baseline is recorded

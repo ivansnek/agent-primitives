@@ -111,4 +111,16 @@ printf 'prefix_rule(pattern=["git","push"], decision="forbidden")\n' > "$rn/.cod
 G -C "$rn" add -A; G -C "$rn" commit -q -m top
 assert_exit 0 herd_codex_deny_check "$rn"
 
+# ---- S2: entries that cannot be translated are named even when the launch passes
+rg="$(make_repo)"; mkdir -p "$rg/.codex/rules"
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)","Bash(supabase db *)"]}\n' > "$rg/.claude/herd.config.json"
+printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$rg/.codex/rules/herd.rules"
+G -C "$rg" add -A; G -C "$rg" commit -q -m r
+msg="$( (herd_codex_deny_check "$rg" 2>&1) )"; rc=$?
+assert_eq "$rc" 0 "a covered translatable entry passes"
+assert_contains "$msg" "Bash(supabase db *)" "a skipped entry is logged on a passing launch"
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"]}\n' > "$rg/.claude/herd.config.json"
+msg="$( (herd_codex_deny_check "$rg" 2>&1) )"
+assert_eq "$msg" "" "no skipped entries, no log"
+
 finish

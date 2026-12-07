@@ -450,10 +450,14 @@ herd_codex_deny_check() {                                            # ROOT [REF
       skipped+=("$e")
     fi
   done <<<"$entries"
+  local ok=1
   if [ "$translatable" -eq 0 ]; then
-    [ -n "$text" ] && return 0
-    [ -n "$(herd_codex_rules_files "$root" "$ref")" ] && return 0
+    if [ -n "$text" ] || [ -n "$(herd_codex_rules_files "$root" "$ref")" ]; then ok=0; fi
   elif [ "${#uncovered[@]}" -eq 0 ]; then
+    ok=0
+  fi
+  if [ "$ok" -eq 0 ]; then
+    for e in ${skipped[@]+"${skipped[@]}"}; do herd_log "codex: not checked against the committed rules (cannot be turned into a command prefix): $e"; done
     return 0
   fi
   herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line, and the .codex/rules/*.rules files committed on $ref do not cover:"
