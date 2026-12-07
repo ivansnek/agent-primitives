@@ -159,4 +159,17 @@ use_fake_herdr; r="$(make_repo)"; run="$(make_loop_run "$r")"
 L() { "$LOOP/scripts/loop.sh" "$run" "$@"; }; exec_ready; L exec ENG-12 >/dev/null
 assert_eq "$(jq -r .agent "$r/.claude/herd-runs/eng-12/run.json")" claude "a claude run launches herd as claude"
 assert_contains "$(grep 'agent start eng-12-orch' "$FAKE_HERDR_LOG")" "--kind claude" "claude herd orchestrator"
+# ---- templates: markers -----------------------------------------------------------
+T="$LOOP/templates"
+assert_eq "$(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u | tr '\n' ' ')" \
+  "advisor-dispatch builder-check deny-list human-reply model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
+for f in orchestrator brainstorm-brief; do
+  assert_eq "$(grep -cE '^<!-- agent:' "$T/$f.tmpl.md")" "$(grep -cE '^<!-- /agent:' "$T/$f.tmpl.md")" "$f: markers are paired"
+done
+assert_eq "$(grep -cE 'agent:' "$T"/advisor-*.tmpl.md | awk -F: '{n+=$2} END {print n}')" 0 "advisor prompts carry no blocks"
+# a codex render with a fragment missing fails loudly, at the loop's own templates
+tmp="$(mktemp -d)"; cp -R "$T/." "$tmp/"; rm -rf "$tmp/agents"
+out="$(HERD_AGENT=codex "$HERD/scripts/render.sh" "$tmp/brainstorm-brief.tmpl.md" X=y 2>&1)" && rc=0 || rc=$?
+assert_eq "$([ "$rc" -ne 0 ] && echo fails)" fails "codex render without fragments fails"
+assert_contains "$out" "model-check" "and names the missing fragment"
 finish
