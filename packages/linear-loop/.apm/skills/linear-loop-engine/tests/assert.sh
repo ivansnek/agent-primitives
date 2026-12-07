@@ -32,7 +32,7 @@ make_loop_run() {
          session_id: null, pane: null, tab: null, restarts: 0, revisions: 0, recovery: {},
          no_breakdown: false, spec: null, plan: null, adrs: [], herd_slug: null, branch: null,
          base: null, carried_by: null, linear: {started: false, review: false, comments: []}};
-    {slug: $slug, root: $root, loop_dir: $loop, engine_version: "linear-loop@0.1.0",
+    {slug: $slug, root: $root, loop_dir: $loop, engine_version: "linear-loop@0.2.0",
      base: "dev", stack_tip: "dev", design_worktree: $wt,
      workspace_id: "wL", orchestrator_pane: "wL:p1",
      models: {orchestrator: "fable", brainstorm: "fable", advisor: "fable"},

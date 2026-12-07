@@ -41,11 +41,11 @@ HERD_DEFAULT_ORCHESTRATOR_MODEL=fable
 HERD_DEFAULT_PLAN_MODEL=sonnet
 HERD_DEFAULT_REVIEW_MODEL=sonnet
 
-# A claude --model value: an alias (fable, opus, sonnet, haiku) or a full id (claude-opus-5-5).
+# A model value: for claude an alias (fable, opus, sonnet, haiku) or a full id (claude-opus-5-5).
 # Strict on purpose: herdr types the value into a shell pane, and a leading alphanumeric stops
 # `--worker-model --slug x` from swallowing the next flag.
 herd_validate_model() {                                              # FLAG VALUE
-  [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || herd_die "invalid model for $1: '$2' (an alias like sonnet, or an id like claude-opus-5-5)"
+  [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || herd_die "invalid model for $1: '$2' (an alias like sonnet, or an id like claude-opus-5-5 or gpt-6.2-sol)"
 }
 
 # The family a model value names (fable/opus/sonnet/haiku), lowercased; the value itself when it
@@ -57,6 +57,79 @@ herd_model_family() {                                                # MODEL -> 
     *) printf '%s\n' "$m" ;;
   esac
 }
+
+# ---- agent CLI adapter
+# The only place that knows what each agent CLI needs. Every other script asks these functions.
+HERD_DEFAULT_AGENT=claude
+export HERD_AGENT="$HERD_DEFAULT_AGENT"          # assigned, never inherited; exported for render.sh
+
+herd_validate_agent() {                                              # VALUE -> claude|codex
+  local a; a="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$a" in
+    claude|codex) printf '%s\n' "$a" ;;
+    *) herd_die "invalid agent '$1' (claude or codex)" ;;
+  esac
+}
+
+herd_ledger_agent() { jq -r '.agent // "claude"' "$1"; }            # FILE
+
+herd_use_agent() {                                                   # AGENT
+  local a; a="$(herd_validate_agent "$1")" || exit 1
+  HERD_AGENT="$a"; export HERD_AGENT
+}
+
+# Sets HERD_FLAGS=(...): the flags every session of this agent gets.
+herd_session_flags() {                                               # MODEL
+  case "$HERD_AGENT" in
+    claude) HERD_FLAGS=(--model "$1" --permission-mode bypassPermissions) ;;
+    codex)
+      HERD_FLAGS=()
+      [ -n "$1" ] && HERD_FLAGS+=(-m "$1")                           # [verify] against a real codex binary
+      HERD_FLAGS+=(--dangerously-bypass-approvals-and-sandbox) ;;    # [verify] against a real codex binary
+  esac
+}
+
+# Extends HERD_FLAGS with extra denied tool patterns. Codex has no such flag: a no-op.
+herd_flags_add_deny() {                                              # PATTERN...
+  case "$HERD_AGENT" in
+    claude) HERD_FLAGS+=("$@") ;;
+    codex) : ;;
+  esac
+}
+
+# Sets HERD_RESUME=(...): the arguments that resume session SID; callers place them first after `--`.
+herd_resume_args() {                                                 # SID
+  case "$HERD_AGENT" in
+    claude) HERD_RESUME=(--resume "$1") ;;
+    codex) HERD_RESUME=(resume "$1") ;;                              # [verify] against a real codex binary
+  esac
+}
+
+# Sets HERD_APPEND=(...): append a file to the system prompt. Codex has none.
+herd_append_args() {                                                 # FILE
+  case "$HERD_AGENT" in
+    claude) HERD_APPEND=(--append-system-prompt-file "$1") ;;
+    codex) HERD_APPEND=() ;;
+  esac
+}
+
+# Sets HERD_REMOTE=(...): remote control under SLUG. Codex has none.
+herd_remote_args() {                                                 # SLUG
+  case "$HERD_AGENT" in
+    claude) HERD_REMOTE=(--remote-control "$1") ;;
+    codex) HERD_REMOTE=() ;;
+  esac
+}
+
+# Whether the model sentinel gate applies (a claude session echoes its model name).
+herd_model_gate_enabled() {
+  case "$HERD_AGENT" in
+    claude) return 0 ;;
+    codex) return 1 ;;
+  esac
+}
+
+herd_model_label() { if [ -n "$1" ]; then printf '%s\n' "$1"; else printf 'codex default\n'; fi; }   # MODEL
 
 # How a plan worker executes its plan, after the two superpowers execution skills:
 #   linear   — superpowers:executing-plans: the worker implements every task itself, inline.
@@ -184,6 +257,7 @@ herd_agent_session_id() {                                            # NAME -> c
 # The pane's interactive shell prompt. `herdr agent start` TYPES its command into the pane and
 # documents that the pane must already be at that prompt. Override if the prompt is not zsh's `❯`.
 HERD_SHELL_PROMPT="${HERD_SHELL_PROMPT:-❯}"
+HERD_CODEX_WAIT_MS=300000
 
 # Block until PANE is at an interactive shell prompt, ready to be typed into. Two signals, because
 # neither alone is sufficient:
@@ -217,9 +291,9 @@ herd_pane_wait_prompt() {                                            # PANE [TIM
     || { herd_log "pane $pane never showed the prompt ('$HERD_SHELL_PROMPT') within ${timeout}ms"; return 1; }
 }
 
-# Start a claude session in PANE. Waits for the shell prompt first (herd_pane_wait_prompt) and
+# Start an agent session in PANE. Waits for the shell prompt first (herd_pane_wait_prompt) and
 # retries, because a fresh pane's shell needs a moment.
-# herd_agent_start NAME PANE -- <claude args...>
+# herd_agent_start NAME PANE -- <agent args...>
 herd_agent_start() {
   local name="$1" pane="$2"; shift 2
   [ "${1:-}" = "--" ] && shift
@@ -235,7 +309,7 @@ herd_agent_start() {
       sleep "${HERD_START_RETRY_SECONDS:-3}"
       continue
     fi
-    if out="$("$HERDR_BIN" agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- "$@" 2>&1)"; then
+    if out="$("$HERDR_BIN" agent start "$name" --kind "$HERD_AGENT" --pane "$pane" --timeout 120000 -- "$@" 2>&1)"; then
       printf '%s\n' "$out"; return 0
     fi
     herd_log "agent start $name attempt $attempt failed: $out"
@@ -243,17 +317,157 @@ herd_agent_start() {
   done
   return 1
 }
-# Sets HERD_FLAGS=(...): the claude flags every worker session gets. The engine's own minimum
+# Sets HERD_FLAGS=(...): the flags every worker session gets. The engine's own minimum
 # is git-write denial — everything else is repo policy, because the engine does not know what
 # a repository's destructive commands are called.
 herd_worker_flags() {                                                # MODEL ROOT
   local model="$1" root="${2:-}"
-  HERD_FLAGS=(--model "$model" --permission-mode bypassPermissions
-    --disallowedTools "Bash(git push)" "Bash(git push:*)")
-  if [ -n "$root" ]; then
-    local t
-    while IFS= read -r t; do [ -n "$t" ] && HERD_FLAGS+=("$t"); done < <(herd_config_array "$root" .disallowedTools)
+  case "$HERD_AGENT" in
+    claude)
+      HERD_FLAGS=(--model "$model" --permission-mode bypassPermissions
+        --disallowedTools "Bash(git push)" "Bash(git push:*)")
+      if [ -n "$root" ]; then
+        local t
+        while IFS= read -r t; do [ -n "$t" ] && HERD_FLAGS+=("$t"); done < <(herd_config_array "$root" .disallowedTools)
+      fi ;;
+    codex) herd_session_flags "$model" ;;
+  esac
+}
+
+# ---- codex guardrails ----------------------------------------------------------
+# Codex has no per-command deny list on its command line, so a codex run gets a git-level
+# push block and a launch refusal in place of the Claude flags.
+
+# Point every remote's push URL at a dead scheme, in this worktree's own config only.
+# Known limit: `git push <explicit-url>` bypasses it.
+herd_push_block() {                                                  # WORKTREE SLUG
+  local wt="$1" slug="$2" name
+  git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || { herd_log "push block: not a git worktree: $wt"; return 1; }
+  git -C "$wt" config extensions.worktreeConfig true \
+    || { herd_log "push block: cannot enable worktree config in $wt"; return 1; }
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    git -C "$wt" config --worktree --replace-all "remote.$name.pushurl" "herd-push-blocked://run-$slug" \
+      || { herd_log "push block: cannot block remote $name in $wt"; return 1; }
+    # Fail closed: a pushurl already in the shared config would be pushed to as well, so the
+    # worktree value must be the only one git sees.
+    [ "$(git -C "$wt" config --get-all "remote.$name.pushurl")" = "herd-push-blocked://run-$slug" ] \
+      || { herd_log "push block: remote $name has another pushurl in the shared config; cannot block it"; return 1; }
+  done < <(git -C "$wt" remote)
+  return 0
+}
+
+herd_codex_deny_list() { herd_config_array "$1" .disallowedTools; }  # ROOT -> one entry per line
+
+# The repo's forbidden commands as the Codex plan brief lists them (a Codex session has no tool
+# policy of its own); empty for claude, whose session enforces them.
+herd_brief_deny_text() {                                             # ROOT -> lines or ""
+  [ "$HERD_AGENT" = codex ] || return 0
+  local entries e; entries="$(herd_codex_deny_list "$1")"
+  if [ -z "$entries" ]; then printf '   - none configured for this repo\n'; return 0; fi
+  while IFS= read -r e; do printf '   - `%s`\n' "$e"; done <<<"$entries"
+}
+
+# Refuse to launch codex when the repo denies tools and the *.rules files committed on REF do
+# not cover them. Each entry that can be turned into a command prefix (Bash(words) or
+# Bash(words:*)) needs a forbidden prefix_rule for those words, or for a shorter prefix of them.
+# The rules are read from REF with git show, never from the working tree. Entries that cannot
+# be turned into a prefix (other tools, globs) are not required, and are named with herd_log
+# whether or not the launch passes; when none can be, any committed *.rules file passes, as before.
+# [verify] Codex's rules syntax is not verified here. The match is a text check on the words
+# inside a prefix_rule(...) pattern=[...] list, tolerant of quotes, spacing, line breaks and
+# comments. It does not parse the language and does not know whether Codex enforces the rule.
+herd_codex_rules_files() {                                           # ROOT REF -> *.rules blobs directly in .codex/rules/
+  git -C "$1" ls-tree "$2" -- .codex/rules/ 2>/dev/null \
+    | awk -F'\t' '$1 ~ / blob / && $2 ~ /\.rules$/ { print $2 }' || true
+}
+
+herd_codex_rules_text() {                                            # ROOT REF -> rules files' text, comments removed
+  local root="$1" ref="$2" f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    # drop a # comment that is outside quotes, whole-line or trailing
+    git -C "$root" show "$ref:$f" 2>/dev/null | awk '{
+      q = ""; out = ""
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (q == "" && c == "#") break
+        if (q == "" && (c == "\"" || c == "\047")) q = c
+        else if (q != "" && c == q) q = ""
+        out = out c
+      }
+      print out
+    }' || true
+  done < <(herd_codex_rules_files "$root" "$ref")
+}
+
+# 0 when the rules text has a forbidden prefix_rule whose pattern is WORDS or a prefix of it.
+herd_codex_rule_covers() {                                           # TEXT COMMA_WORDS
+  local text="$1" want="$2" blk pat inner
+  text="$(printf '%s' "$text" | tr '\n' ' ')"
+  local q1='"[^"[:space:],]+"' q2="'[^'[:space:],]+'" el
+  el="($q1|$q2)"
+  local re_rule='(^|[^A-Za-z0-9_])prefix_rule\(([^)]*)\)'
+  local re_dec='(^|,)[[:space:]]*decision[[:space:]]*=[[:space:]]*("forbidden"|'"'forbidden'"')[[:space:]]*(,|$)'
+  local re_pat='(^|,)[[:space:]]*pattern[[:space:]]*=[[:space:]]*\[([^]]*)\]'
+  local re_list="^[[:space:]]*$el([[:space:]]*,[[:space:]]*$el)*[[:space:]]*,?[[:space:]]*\$"
+  while [[ "$text" =~ $re_rule ]]; do
+    blk="${BASH_REMATCH[2]}"
+    text="${text#*"${BASH_REMATCH[0]}"}"
+    [[ "$blk" =~ $re_dec ]] || continue
+    [[ "$blk" =~ $re_pat ]] || continue
+    inner="${BASH_REMATCH[2]}"
+    [[ "$inner" =~ $re_list ]] || continue           # an element with a comma or space inside is not a word
+    pat="$(printf '%s' "$inner" | tr -d "\"' \t")"
+    pat="${pat%,}"
+    [ -n "$pat" ] || continue
+    case "$want," in "$pat",*) return 0 ;; esac
+  done
+  return 1
+}
+
+herd_codex_deny_check() {                                            # ROOT [REF]
+  local root="$1" ref="${2:-HEAD}" entries e inner
+  entries="$(herd_codex_deny_list "$root")"
+  [ -n "$entries" ] || return 0
+  local re='^Bash\(([A-Za-z0-9_./:@=+-]+( [A-Za-z0-9_./:@=+-]+)*)\)$'
+  local rules=() skipped=() uncovered=() w words probe pat text; text="$(herd_codex_rules_text "$root" "$ref")"
+  local translatable=0
+  while IFS= read -r e; do
+    probe="$e"
+    case "$probe" in 'Bash('*':*)') probe="${probe%:\*)})" ;; esac   # drop a trailing :* first
+    if [[ "$probe" =~ $re ]]; then
+      inner="${BASH_REMATCH[1]}"
+      read -ra words <<<"$inner"
+      pat=""; local want=""
+      for w in "${words[@]}"; do pat+="${pat:+,}\"$w\""; want+="${want:+,}$w"; done
+      translatable=$((translatable + 1))
+      if ! herd_codex_rule_covers "$text" "$want"; then
+        uncovered+=("$e"); rules+=("prefix_rule(pattern=[$pat], decision=\"forbidden\")")
+      fi
+    else
+      skipped+=("$e")
+    fi
+  done <<<"$entries"
+  local ok=1
+  if [ "$translatable" -eq 0 ]; then
+    if [ -n "$text" ] || [ -n "$(herd_codex_rules_files "$root" "$ref")" ]; then ok=0; fi
+  elif [ "${#uncovered[@]}" -eq 0 ]; then
+    ok=0
   fi
+  if [ "$ok" -eq 0 ]; then
+    for e in ${skipped[@]+"${skipped[@]}"}; do herd_log "codex: not checked against the committed rules (cannot be turned into a command prefix): $e"; done
+    return 0
+  fi
+  herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line, and the .codex/rules/*.rules files committed on $ref do not cover:"
+  for e in ${uncovered[@]+"${uncovered[@]}"}; do herd_log "  $e"; done
+  if [ "${#rules[@]}" -gt 0 ]; then
+    herd_log "add to .codex/rules/herd.rules and commit on $ref:"
+    for e in "${rules[@]}"; do herd_log "  $e"; done
+  fi
+  for e in ${skipped[@]+"${skipped[@]}"}; do herd_log "no rule suggested for: $e"; done
+  herd_die "codex: commit .codex/rules/*.rules covering the entries above before launching with --agent codex"
 }
 
 # The output style appended to PLAN workers' system prompt, from the repo profile. Empty when
@@ -353,7 +567,13 @@ herd_agent_exit() {                                                  # NAME -> 0
   return 1
 }
 
-# -> SETTLED <status> (0) | GONE (4) | STALLED (7) | WAIT-ERROR (5)
+# True when the captured herdr stderr FILE is a wait timeout on a codex run.
+# [verify] agent prompt --wait is assumed to report the same "code":"timeout"; agent wait was observed
+herd_wait_timed_out() {                                              # ERRFILE
+  [ "$HERD_AGENT" = codex ] && grep -q '"code":"timeout"' "$1"
+}
+
+# -> SETTLED <status> (0) | GONE (4) | STALLED (7) | WAIT-ERROR (5) | TIMEOUT (8, codex runs only)
 herd_agent_prompt_wait() {                                           # NAME TEXT [TIMEOUT_MS]
   local name text timeout err out
   name="${1:?NAME}"; text="${2:?TEXT}"; timeout="${3:-14400000}"
@@ -363,20 +583,25 @@ herd_agent_prompt_wait() {                                           # NAME TEXT
     rm -f "$err"; echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
   elif grep -q agent_prompt_stalled "$err"; then
     rm -f "$err"; echo "STALLED"; return 7        # text was typed, but no lifecycle change in 5 s (local slash command, dialog, or nothing happened)
+  elif herd_wait_timed_out "$err"; then
+    rm -f "$err"; echo "TIMEOUT"; return 8
   else
     cat "$err" >&2; rm -f "$err"; echo "WAIT-ERROR"; return 5
   fi
 }
 
-# -> SETTLED <status> (0) | GONE (4) | WAIT-ERROR (5)
+# -> SETTLED <status> (0) | GONE (4) | WAIT-ERROR (5) | TIMEOUT (8, codex runs only)
 herd_agent_wait() {                                                  # NAME [TIMEOUT_MS]
-  local name timeout out
+  local name timeout err out
   name="${1:?NAME}"; timeout="${2:-14400000}"
   herd_agent_live "$name" || { echo "GONE"; return 4; }
-  if out="$("$HERDR_BIN" agent wait "$name" --until idle --until done --until blocked --timeout "$timeout")"; then
-    echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
+  err="$(mktemp)"
+  if out="$("$HERDR_BIN" agent wait "$name" --until idle --until done --until blocked --timeout "$timeout" 2>"$err")"; then
+    rm -f "$err"; echo "SETTLED $(herd_json_field "$out" '.result.agent.agent_status')"
+  elif herd_wait_timed_out "$err"; then
+    rm -f "$err"; echo "TIMEOUT"; return 8
   else
-    echo "WAIT-ERROR"; return 5
+    cat "$err" >&2; rm -f "$err"; echo "WAIT-ERROR"; return 5
   fi
 }
 

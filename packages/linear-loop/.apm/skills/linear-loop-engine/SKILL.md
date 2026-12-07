@@ -7,9 +7,50 @@ disable-model-invocation: true
 # Linear loop engine
 
 Takes Linear issues and epics, one unit of work at a time and in dependency order, from ticket
-to a reviewed local `feat/<unit>` branch in herdr-managed Claude Code sessions. It builds on
-the `herd-engine` skill (herd 0.7.0 or newer): it sources herd's `lib.sh` and executes every
+to a reviewed local `feat/<unit>` branch in herdr-managed agent sessions (Claude Code by
+default, Codex with `--agent codex`). It builds on
+the `herd-engine` skill (herd 0.8.0 or newer): it sources herd's `lib.sh` and executes every
 plan through herd's `launch.sh`.
+
+## Launching
+
+```sh
+.agents/skills/linear-loop-engine/scripts/launch.sh --agent codex ENG-1 ENG-7
+```
+
+Run this from the repo root, typed in a terminal or handed to Codex as a command. It needs no
+skill invocation: this skill carries `disable-model-invocation: true` (it stops Claude loading
+this reference on its own), APM copies it through for Codex, and what Codex does with that flag
+is unverified, so invoking the skill must not be the only door. `--map-only ENG-1` and
+`--resume <slug>` work the same way. APM 0.31 deploys no prompt files for Codex and the whole
+skill directory lands under `.agents/skills/linear-loop-engine/`, so this section stands alone.
+
+Arguments: one or more Linear issue ids, and these flags (all optional):
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--base <branch>` | branch the stack starts from | `defaultBase` in `.claude/herd.config.json`, else the current branch |
+| `--slug <name>` | run slug | first issue id lowercased plus `-loop` |
+| `--agent claude\|codex` | agent CLI that runs every session | `claude` |
+| `--orchestrator-model <m>` | model of the orchestrator | `fable` on Claude; `codex default` on Codex |
+| `--brainstorm-model <m>` | model of each brainstormer | same |
+| `--advisor-model <m>` | model of the advisor subagents | same |
+| `--worker-model <m>` · `--review-model <m>` | passed to every herd run, only when given | herd's default |
+| `--execution linear\|subagent` | passed to every herd run, only when given | herd's default |
+| `--map-only` | stop after the dependency map (status `mapped`) | off |
+| `--resume <slug>` | continue a run; takes no issue ids and no other pinned flag | none |
+| `--dry-run` | print the commands, create nothing | off |
+
+Steps. You are only the launcher: do not read the issues, brainstorm, plan or implement.
+
+1. Resolve this skill's own `scripts/` directory fresh, never from a path in a ledger.
+2. From the repo root run `scripts/launch.sh` with the user's arguments unchanged: add, reorder
+   or drop none.
+3. On a non-zero exit, show the `herd: error: ...` line verbatim and stop.
+4. Otherwise relay the report block unchanged and stop. Do not read issues, wait on or prompt
+   the started sessions.
+
+On Claude Code, `/linear-loop` does the same.
 
 ## What a run does
 
@@ -43,9 +84,9 @@ finish: Linear sweep, summary, merge order (the human merges)
 
 ## Sessions
 
-| Session | Where | Model flag (default `fable`) | Role |
+| Session | Where | Model flag (default `fable` on Claude) | Role |
 |---|---|---|---|
-| Orchestrator `<slug>-loop` | herdr workspace `loop:<slug>`, cwd = repo root; started with `--permission-mode bypassPermissions --remote-control <slug>` | `--orchestrator-model` | Owns the run. Talks to Linear and the human. Writes no code, spec, plan or ADR. |
+| Orchestrator `<slug>-loop` | herdr workspace `loop:<slug>`, cwd = repo root; started on Claude with `--permission-mode bypassPermissions --remote-control <slug>` | `--orchestrator-model` | Owns the run. Talks to Linear and the human. Writes no code, spec, plan or ADR. |
 | Brainstormer `<slug>-bs-<uslug>` | one herdr tab per unit, cwd = design worktree | `--brainstorm-model` | Brainstorm, spec, ADR drafts, plan. Documents go into the main checkout. |
 | Advisor | fresh subagent of the orchestrator, one per question message and one per spec review | `--advisor-model` | Answers with a stated basis or says `NEEDS-HUMAN`. Read-only by its prompt. |
 | herd run `<uslug>` | started by herd's `launch.sh` | `--worker-model`, `--review-model` (herd's defaults) | Implements, audits and reviews the plan. |
@@ -57,14 +98,77 @@ defaults to the first given ID lowercased plus `-loop`.
 Models are pinned in the ledger at launch. `--execution linear|subagent`, `--worker-model` and
 `--review-model` are stored and passed to every herd run only when given.
 
-Brainstormers get herd's worker flags (`bypassPermissions`, `git push` denied, plus the
+`--agent claude|codex` (default `claude`) picks the agent CLI for every session. It is pinned
+in the ledger (`agent`), refused by `--resume`, and passed to every herd run when it is not
+`claude`. The CLI flags for each agent come from herd's adapter, not from this engine; the
+Sessions table above describes the default, Claude. See "Running on Codex" for what differs.
+
+On Claude, brainstormers get herd's worker flags (`bypassPermissions`, `git push` denied, plus the
 `disallowedTools` of `.claude/herd.config.json`) and are also denied `git commit`, `add`,
 `checkout`, `switch`, `stash` and `reset`. The brainstorm model's family is checked on screen
-before the brief is sent, and again against the `model:` line of `bs.done`.
+before the brief is sent, and again against the `model:` line of `bs.done`. Codex differs: see below.
 
 **Trust.** The orchestrator and the brainstormers run with permissions bypassed, and they read
 Linear ticket and comment text. Treating that text as data is an instruction to the model, not
 a sandbox: run it only on issues from authors you trust.
+
+## Running on Codex
+
+`--agent codex` runs the same loop in Codex sessions. What differs:
+
+- **Models.** No defaults: an unpinned model is `codex default` and the Codex config decides.
+  `<m>` is a Codex model id. There is no model gate and no on-screen model check.
+- **No Remote Control.** Answer a pause in the terminal (`herdr agent focus <slug>-loop`).
+- **Waiting.** A foreground command may run only so long, so the orchestrator waits in
+  stretches of `HERD_CODEX_WAIT_MS` (fixed at 300000, 300 s). `wait` and `prompt-wait` print
+  `TIMEOUT` (exit 8) when a stretch ends, and the orchestrator calls again. A herd run is
+  watched with `wait-run.sh <herd ledger> <orch name> STRETCH_SECONDS STATE_FILE`, where the
+  state file is `units/<uslug>/watch.state` in the run dir; it keeps the `STUCK` clocks across
+  stretches.
+- **Push block.** The design worktree gets a push block (a blocked `git push` fails with exit
+  128). On a Codex run the human pushes finished branches from the main checkout. The push
+  block and `check-bs` cover the design worktree only: a brainstormer's `git push` or other git
+  write issued from the main checkout is not denied (on Claude Code it is), and is not detected
+  apart from the stash-list warning described below.
+- **Deny list.** When `.claude/herd.config.json` sets `disallowedTools`, Codex needs a
+  `.codex/rules/*.rules` file committed on the base, with a `forbidden` `prefix_rule` for every
+  entry that can be written as a command prefix (`Bash(words)` or `Bash(words:*)`); the launch
+  refuses otherwise, naming each uncovered entry and the line to add. The check is a text match
+  on the words inside the rule's `pattern=[...]` (a shorter pattern also covers), not a parse of
+  the rules language, and it does not know whether Codex enforces the rule. Entries that are not
+  Bash prefixes (other tools, globs) are not required, and are named in the launch log whether it
+  passes or refuses. Only files directly in `.codex/rules/` count.
+- **Brainstormer git rules.** Codex has no per-command denies for the brainstormer, so
+  `check-bs` replaces them. In the design worktree it prints `FAILED git-write` when HEAD moved
+  from the baseline `.units[].bs_head`, when files are staged, or when no baseline is recorded
+  (a missing baseline is a failure, never a skipped comparison). It runs on every `check-bs`
+  that follows a unit-start: after `bs.done`, after `bs.failed` (the `FAILED` line and the
+  reported text stay first, and `FAILED git-write` with its reason is added after them), and
+  while no sentinel exists yet (then `FAILED git-write` replaces `NONE`). The Codex orchestrator
+  runs `check-bs ID` itself when `outbox-next` prints `FAILED` or `NONE`, and puts its whole
+  output in the `recovery-cap` pause, so a git write is reported there. The main checkout is not checked for
+  commits or working-tree changes, because a brainstormer's writes there cannot be
+  told from yours. The one thing watched there is the stash list: unit-start records it as
+  `.units[].bs_stash`, and a later difference prints a `WARNING main-checkout-stash` line on
+  stderr and never fails the unit (you stashing or popping during a brainstorm triggers it as
+  well). Not detected: a commit followed by `reset --soft` to the baseline, branch or tag
+  creation or movement, hook or `git config` changes, and a `git push`, `reset`, `checkout --`
+  or other write in the main checkout. Those rest on the brief's rules alone, a weaker
+  guarantee than on Claude Code.
+- **Briefs.** The orchestrator and brainstormer briefs use the fragments in
+  `templates/agents/codex/` (see Layout).
+
+Prerequisites: Linear tools configured in Codex (`codex mcp add ...`, or `[mcp_servers.*]` in
+`~/.codex/config.toml`); Codex multi-agent support, for the advisors and builder checks;
+superpowers installed for Codex.
+
+This path has not been verified on a real Codex install; see the checklist in `docs/codex-verification.md`.
+The package relies on these unverified facts:
+
+- `/exit` and `/compact` exist in Codex.
+- A subagent can be spawned with a clean context and a chosen model.
+- A foreground command may run for 300 s.
+- `disable-model-invocation` in this skill's frontmatter does not hide it from Codex.
 
 ## Layout
 
@@ -75,9 +179,10 @@ a sandbox: run it only on issues from authors you trust.
 | `scripts/lib.sh` | Shared helpers on top of herd's `lib.sh`: engine lookup, version gate, config, naming. Sourced, never executed. |
 | `scripts/order.sh` | `map.json` -> ordered units, skipped issues and problems. Deterministic. |
 | `scripts/progress.sh` | Regenerates `PROGRESS.md` from the ledger, the open pause and the log. |
-| `scripts/wait-run.sh` | Background watcher of one herd run. |
+| `scripts/wait-run.sh` | Watcher of one herd run: in the background, or in bounded stretches on Codex. |
 | `templates/orchestrator.tmpl.md` | The orchestrator's brief: loop, pauses, recovery table, Linear sweep. |
 | `templates/brainstorm-brief.tmpl.md` | The brainstormer's brief, with the file protocol. |
+| `templates/agents/codex/` | Codex text for the two briefs, one file per block `NAME.md`. A brief marks a block with `<!-- agent:NAME -->` ... `<!-- /agent:NAME -->`, each alone on its line. herd's `render.sh` keeps the body on Claude and swaps in `agents/codex/NAME.md` on Codex; a malformed marker or missing fragment exits 2. |
 | `templates/advisor-answer.tmpl.md` | Advisor prompt for a question, approaches or playback message. |
 | `templates/advisor-review.tmpl.md` | Advisor prompt for the spec review. |
 | `templates/adr.default.md` | ADR format when the repo has no ADR yet. |
@@ -145,6 +250,7 @@ kept, and each decision is logged.
 | Field | Content |
 |---|---|
 | `slug`, `root`, `loop_dir`, `engine_version` | identity; `loop_dir` is provenance only |
+| `agent` | `claude` or `codex`, pinned at launch; every session and herd run follows it |
 | `base`, `stack_tip`, `design_worktree` | launch base; branch the next unit stacks on |
 | `workspace_id`, `orchestrator_pane` | herdr |
 | `models{orchestrator, brainstorm, advisor}`, `herd{worker_model, review_model, execution}` | pinned at launch; `herd` values are null when not given |
@@ -160,7 +266,7 @@ broken background wake, a wrong model on screen, a malformed map or ID).
 
 **Unit fields:** `id`, `uuid`, `title`, `kind` (`issue` or `epic-design`), `parent`,
 `blocked_by`, `order`, `phase`, `agent`, `session_id`, `pane`, `tab`, `restarts`,
-`revisions`, `recovery{}` (counters), `no_breakdown`, `spec`, `plan`, `adrs`, `herd_slug`,
+`revisions`, `bs_head` (design worktree HEAD when the brainstormer started; the Codex `check-bs` baseline), `recovery{}` (counters), `no_breakdown`, `spec`, `plan`, `adrs`, `herd_slug`,
 `branch`, `base`, `carried_by` (epic designs only: the unit whose branch took the doc),
 `linear{started, review, comments[]}`. A paused unit also holds `resume_phase` until
 `unpause`.
@@ -202,6 +308,7 @@ it as a `recovery-cap` pause.
 | `units/<uslug>/inbox/NN.md` | The answer with the same number. |
 | `units/<uslug>/inbox/NN.delivered` | Marker: the answer was typed to the brainstormer. |
 | `units/<uslug>/review-N.md` | Spec review replies. |
+| `units/<uslug>/watch.state` | Codex only: the wait clocks of a herd run watched in stretches; removed by every result but `TIMEOUT`. |
 | `units/<uslug>/bs.done` | Sentinel: `model:`, `spec:`, `plan:` (or `none`), `adrs:` (or `none`). |
 | `units/<uslug>/bs.failed` | Sentinel: `model:`, `reason:`. |
 | `units/<uslug>/artifacts/` | Archived spec, plan and ADRs, at their repo-relative paths. |
@@ -248,11 +355,11 @@ re-renders `PROGRESS.md`.
 | `restart ID` | Restarts the brainstormer (`--resume <session>`, else fresh); prints the brief path, or `RESTART-LIMIT` (exit 6) after 2. |
 | `finish-agent ID` | Exits the brainstormer and closes its tab. |
 | `bump ID COUNTER` | Increments a recovery counter; prints it. |
-| `check-bs ID` | The sentinel gate: `DONE` (0; records and archives spec, plan, ADRs) · `FAILED` (2) · `NONE <why>` (3; the why holds only `[A-Za-z0-9 ._/:-]`, anything else becomes `_`, so it can be quoted into a prompt). The plan must cite the spec path. |
+| `check-bs ID` | The sentinel gate: `DONE` (0; records and archives spec, plan, ADRs) · `FAILED` (2) · `NONE <why>` (3; the why holds only `[A-Za-z0-9 ._/:-]`, anything else becomes `_`, so it can be quoted into a prompt). The plan must cite the spec path. On Codex it also checks the design worktree, on every outcome (after `bs.done`, after `bs.failed`, and before any sentinel): `FAILED git-write` (2) when its HEAD moved from `bs_head`, files are staged, or `bs_head` is missing. A change to the main checkout's stash list since unit-start is only a `WARNING` on stderr. |
 | `archive ID` | Copies the unit's documents to `artifacts/`. |
 | `outbox-next ID` · `inbox-write ID NN FILE` · `inbox-delivered ID NN` | File protocol. |
 | `adr-next` | Next ADR number across the design worktree and the main checkout. |
-| `prompt-wait NAME TEXT [TIMEOUT_MS]` · `wait NAME [TIMEOUT_MS]` | `SETTLED <status>` (0) · `GONE` (4) · `WAIT-ERROR` (5); `prompt-wait` also `STALLED` (7). |
+| `prompt-wait NAME TEXT [TIMEOUT_MS]` · `wait NAME [TIMEOUT_MS]` | `SETTLED <status>` (0) · `GONE` (4) · `WAIT-ERROR` (5); `prompt-wait` also `STALLED` (7). On Codex also `TIMEOUT` (8): the wait outlasted one stretch, call again. |
 | `screen NAME [LINES]` · `keys NAME KEY...` | Read or type into an agent. |
 | `exec ID` | Runs herd's `launch.sh --slug <uslug> --base <stack tip> … <plan>`, carries the documents, sets `executing`; prints `HERD-RUN <ledger> ORCH <name>`. |
 | `exec-resume ID` | See below; prints the same line. |
@@ -278,7 +385,9 @@ and resumes nothing.
 `wait-run.sh <herd ledger> <orch name>` prints `DONE` (0), `FAILED <stage>` (2), `ORCH-GONE`
 (4: unfinished and the orchestrator absent on two polls in a row) or `STUCK created` /
 `STUCK stale` (7: 10 minutes in `created`, or 6 hours without a herd `updated_at` change, both
-counted from when the watcher started). Overrides: `LOOP_POLL_SECONDS`,
+counted from when the watcher started). With `STRETCH_SECONDS STATE_FILE` (Codex) it prints
+`TIMEOUT` (8) after that many seconds without a result and keeps its clocks in the state file
+for the next call. Overrides: `LOOP_POLL_SECONDS`,
 `LOOP_CREATED_LIMIT_SECONDS`, `LOOP_STALE_LIMIT_SECONDS`.
 
 ## Human pause
@@ -288,7 +397,8 @@ One mechanism for every question. The orchestrator writes it to a file, runs `pa
 if the session has a tool for that, and ends its turn with the question, recommendation first.
 
 Answer in the orchestrator session: `herdr agent focus <slug>-loop`, or Remote Control (the
-launcher starts it with `--remote-control <slug>`). The reply is the ruling: it is logged, a
+launcher starts it with `--remote-control <slug>`). On Codex there is no Remote Control: answer
+in the terminal only. The reply is the ruling: it is logged, a
 rule that binds later units also goes to `rulings.md`, then `unpause` and the loop continues.
 A reply that picks no option leaves the run paused. Brainstormers stay alive and idle. "skip"
 is offered in every pause that names a unit; each dependent is then asked about (skip it too,

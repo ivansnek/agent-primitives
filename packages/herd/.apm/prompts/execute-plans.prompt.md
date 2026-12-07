@@ -1,6 +1,6 @@
 ---
 description: Execute one or more superpowers plans sequentially in herdr-managed Claude sessions — worker per plan (default sonnet), then a security auditor and a code-quality reviewer that evaluate and fix after every plan (both on the review model, default sonnet), one orchestrator that owns the run (default fable) and leaves a feat/<slug> branch
-argument-hint: <plan.md> [<plan.md> ...] [--base <branch>] [--slug <name>] [--orchestrator-model <m>] [--worker-model <m>] [--review-model <m>] [--execution linear|subagent] | --resume <slug> | --dry-run <plan.md> ...
+argument-hint: <plan.md> [<plan.md> ...] [--base <branch>] [--slug <name>] [--orchestrator-model <m>] [--worker-model <m>] [--review-model <m>] [--execution linear|subagent] [--agent claude|codex] | --resume <slug> | --dry-run <plan.md> ...
 disable-model-invocation: true
 ---
 
@@ -51,6 +51,13 @@ default. Like the model flags it rides through `$ARGUMENTS` — do not parse or 
 
 The approach is pinned at launch; `--resume` takes no `--execution`.
 Example: `/execute-plans docs/superpowers/plans/x.md --execution subagent`
+
+## Agent
+
+`--agent claude|codex` picks the agent CLI for the run; the default is `claude`. It rides
+through `$ARGUMENTS` untouched, like the other flags, and is pinned at launch; `--resume`
+takes no `--agent`. Example: `/execute-plans docs/superpowers/plans/x.md --agent codex`.
+The `herd-engine` skill's `## Agent` section has the details.
 
 ## Reference
 

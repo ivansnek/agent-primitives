@@ -70,8 +70,8 @@ assert_eq "$(jq -r '.base + " " + .stack_tip + " " + (.map_only|type) + " " + (.
   "other other boolean false" "herd defaultBase; map_only is a boolean"
 assert_eq "$(jq -c .herd "$run/run.json")" '{"worker_model":null,"review_model":null,"execution":null}' "ungiven herd flags are null"
 assert_eq "$(jq -r '[.slug, .root, .design_worktree, .workspace_id, .orchestrator_pane, .engine_version, (.pause_seq|tostring), (.failed_reason|tostring)] | join(" ")' "$run/run.json")" \
-  "eng-2-loop $r $wt wL wL:p1 linear-loop@0.1.0 0 null" "ledger fields"
-assert_eq "$(jq 'keys | length' "$run/run.json")" 21 "every ledger key"
+  "eng-2-loop $r $wt wL wL:p1 linear-loop@0.2.0 0 null" "ledger fields"
+assert_eq "$(jq 'keys | length' "$run/run.json")" 22 "every ledger key"
 brief="$(cat "$run/orchestrator.md")"
 assert_contains "$brief" "Given issues, in this order: ENG-2 ENG-3" "given ids rendered"
 assert_contains "$brief" "Brainstormers run \`claude-sonnet-5-5\` (family \`sonnet\`); advisors run \`haiku\`" "models rendered"

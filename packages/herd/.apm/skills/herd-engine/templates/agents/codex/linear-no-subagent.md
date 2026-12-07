@@ -1,0 +1,1 @@
+- Do NOT dispatch a subagent for any task (no agent-spawning tool call of any kind).

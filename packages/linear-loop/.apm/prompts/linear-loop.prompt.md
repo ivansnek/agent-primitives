@@ -1,6 +1,6 @@
 ---
-description: Take Linear issues and epics, one unit at a time and in dependency order, from ticket to a reviewed local feature branch in herdr-managed Claude sessions, pausing for you only when nobody else can decide
-argument-hint: <ID> [<ID> ...] [--base <branch>] [--slug <name>] [--orchestrator-model <m>] [--brainstorm-model <m>] [--advisor-model <m>] [--worker-model <m>] [--review-model <m>] [--execution linear|subagent] [--map-only] | --resume <slug> | --dry-run <ID> ...
+description: Take Linear issues and epics, one unit at a time and in dependency order, from ticket to a reviewed local feature branch in herdr-managed agent sessions (Claude Code by default), pausing for you only when nobody else can decide
+argument-hint: <ID> [<ID> ...] [--base <branch>] [--slug <name>] [--agent <claude|codex>] [--orchestrator-model <m>] [--brainstorm-model <m>] [--advisor-model <m>] [--worker-model <m>] [--review-model <m>] [--execution linear|subagent] [--map-only] | --resume <slug> | --dry-run <ID> ...
 disable-model-invocation: true
 ---
 
@@ -33,6 +33,7 @@ flag — do not parse or rewrite them.
 
 | Flag | Applies to | Default |
 |---|---|---|
+| `--agent claude\|codex` | which agent CLI runs every session | `claude` |
 | `--orchestrator-model <m>` | the loop orchestrator | `fable` |
 | `--brainstorm-model <m>` | the brainstormer session of each unit | `fable` |
 | `--advisor-model <m>` | the advisor subagents (answers and spec review) | `fable` |
@@ -40,7 +41,8 @@ flag — do not parse or rewrite them.
 | `--review-model <m>` | passed to every herd run: security auditor and code reviewer | herd's default |
 | `--execution linear\|subagent` | passed to every herd run: how a plan worker executes | herd's default |
 
-`<m>` is a `claude --model` alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id.
+`<m>` is a `claude --model` alias (`fable`, `opus`, `sonnet`, `haiku`) or a full model id; on Codex, a Codex model id (without a flag the Codex config decides).
+`--agent claude|codex` is pinned too and applies to every session and herd run.
 Models and herd flags are pinned at launch; `--resume` takes only the slug (and `--dry-run`).
 Example: `/linear-loop ENG-12 ENG-15 --worker-model opus`
 

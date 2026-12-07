@@ -1,0 +1,1 @@
+- Do the skill's builder check with a subagent spawned with a clean context; with no subagent tool, read the document as that builder yourself.

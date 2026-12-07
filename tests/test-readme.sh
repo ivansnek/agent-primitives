@@ -22,4 +22,22 @@ assert_contains "$readme" "$trust" "README warns: bypassed permissions read Line
 assert_contains "$skill" "$trust" "skill warns: bypassed permissions read Linear text"
 assert_contains "$readme" "permissions bypassed" "README names the bypassed permissions"
 assert_contains "$skill" "permissions bypassed" "skill names the bypassed permissions"
+
+# Codex: optional, documented, and not claimed to work.
+assert_contains "$readme" "--agent codex" "README shows the Codex flag"
+assert_contains "$readme" "apm install --target codex" "README shows the Codex install"
+assert_contains "$readme" ".agents/skills" "README says where Codex skills land"
+assert_contains "$readme" ".agents/skills/herd-engine/scripts/launch.sh --agent codex" "README launches herd on Codex by the script, not by a skill"
+assert_contains "$readme" ".agents/skills/linear-loop-engine/scripts/launch.sh --agent codex" "README launches linear-loop on Codex by the script"
+assert_contains "$readme" ".codex/rules" "README says a Codex run needs a committed rules file"
+assert_contains "$readme" "The Codex path is unverified" "README does not claim Codex works"
+assert_contains "$readme" "docs/codex-verification.md" "README links the verification checklist"
+assert_contains "$readme" "0.8.0 or newer" "README names the herd version linear-loop needs"
+assert_contains "$readme" "codex default" "README says what an unpinned Codex model is"
+assert_contains "$readme" "from the main checkout" "README says where to push a Codex run's branch"
+verify="$(cat "$REPO_ROOT/docs/codex-verification.md" 2>/dev/null || true)"
+assert_contains "$verify" "Codex CLI version" "checklist records what it was run against"
+assert_eq "$(grep -c '^- \[ \] ' <<<"$verify")" "7" "checklist has the spec's seven items, all unticked"
+assert_contains "$verify" "The Codex path is unverified" "checklist names the README sentence to change"
+assert_contains "$verify" "--dangerously-bypass-approvals-and-sandbox" "checklist names the flags to confirm"
 finish

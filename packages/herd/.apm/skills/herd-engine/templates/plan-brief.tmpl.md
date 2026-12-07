@@ -6,9 +6,11 @@ You are the implementation worker for ONE plan. Read this whole brief before doi
 - Worktree: `{{WORKTREE}}` — already isolated; this is your working directory.
 - Branch: `{{BRANCH}}`, forked from `{{BASE}}`.
 - Plan: `{{PLAN_PATH}}` — "{{PLAN_TITLE}}".
+<!-- agent:model-check -->
 - Expected model: `{{MODEL}}`. Check the model named in your own system prompt. If it is a
   different model family, write the failure sentinel (below) with `reason: model-mismatch`
   and stop.
+<!-- /agent:model-check -->
 
 ## Rules
 1. Do NOT create another worktree, do NOT switch branches, do NOT ask for consent to use
@@ -23,9 +25,11 @@ You are the implementation worker for ONE plan. Read this whole brief before doi
    the four stop reasons (irreversible/destructive operation, security-sensitive action,
    side effect outside this worktree, plan too broken to proceed) — and then write the
    failure sentinel instead of asking a question.
+<!-- agent:forbidden-plan -->
 5. Never run `git push`, a database reset, or a database migration — this session's tool
    policy denies the repo's specific commands for these. A migration a task writes is a
    file only; the user applies it.
+<!-- /agent:forbidden-plan -->
 6. The repo's `CLAUDE.md` (or `AGENTS.md`) applies: its conventions and test policy bind
    you. When a test run is scoped to changed files, scope it against `{{BASE}}` so only this
    branch's changes count.
@@ -35,9 +39,11 @@ You are the implementation worker for ONE plan. Read this whole brief before doi
 {{EXECUTION_RULES}}
 
 ## Output style — caveman (token budget)
+<!-- agent:style-intro -->
 Your FIRST action in this session: invoke the `caveman:caveman` skill (level `full`) with the
 Skill tool. Your session was also started with these rules appended to its system prompt, so
 they survive `/compact` — if the skill is unavailable, the rules below are binding anyway.
+<!-- /agent:style-intro -->
 
 - Terminal prose: drop articles, filler, pleasantries, hedging. Fragments fine.
   `[thing] [action] [reason]. [next step].` No tool-call narration, no progress essays, no
@@ -63,14 +69,18 @@ continue prompt names its path.
    with a body listing the completed tasks. `git status --porcelain` must print nothing.
 3. Write `{{SENTINEL_DONE}}` with exactly this shape:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    head: <output of git rev-parse HEAD>
    gate:
    - <command> -> <pass|fail: one-line summary>
    ```
 4. If the plan cannot be completed, write `{{SENTINEL_FAILED}}` instead:
    ```
+<!-- agent:model-line -->
    model: <the model id from your system prompt>
+<!-- /agent:model-line -->
    reason: <one paragraph>
    remaining: <task numbers not done>
    ```

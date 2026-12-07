@@ -15,6 +15,7 @@ S() { herd_ledger_set "$RUN_JSON" "$1" "$2"; }
 SS() { herd_ledger_set_str "$RUN_JSON" "$1" "$2"; }
 SLUG="$(L .slug)"; WT="$(L .worktree)"; WS="$(L .workspace_id)"; BASE="$(L .base)"; BRANCH="$(L .branch)"
 ROOT_REPO="$(L .root)"
+herd_use_agent "$(herd_ledger_agent "$RUN_JSON")"   # the ledger decides; dies on an unknown value before any command runs
 EXECUTION="$(herd_execution_mode "$(herd_ledger_execution "$RUN_JSON")")"   # dies on a hand-edited ledger value
 TOTAL="$(L '.plans | length')"
 
@@ -29,7 +30,7 @@ sentinel() { echo "$RUN_DIR/$2-$1"; }            # N KIND -> path prefix (…/pl
 
 exit_agent() { herd_agent_exit "$1"; }   # NAME -> 0 once no live agent has the name
 
-start_worker() {             # IDX KIND PANE [extra claude args...]
+start_worker() {             # IDX KIND PANE [leading agent args...]
   local i="$1" kind="$2" pane="$3"; shift 3
   local name model sid; name="$(agent_of "$i" "$kind")"; model="$(herd_stage_model "$RUN_JSON" "$kind")"
   herd_worker_flags "$model" "$ROOT_REPO"
@@ -38,44 +39,49 @@ start_worker() {             # IDX KIND PANE [extra claude args...]
   # inline: herdr types this command into the pane and the tty drops it past 1024 bytes while
   # the shell is still starting (see herd_pane_wait_prompt / herd_write_plan_append). Written in
   # THIS shell, not a $( ) substitution: a write failure inside a substitution would be lost,
-  # leaving an empty --append-system-prompt-file argument and no error anywhere.
-  local append=() append_file="$RUN_DIR/plan-append.txt" append_text style_text
+  # leaving an empty system-prompt file argument and no error anywhere.
+  local append_file="$RUN_DIR/plan-append.txt" append_text style_text
+  HERD_APPEND=()
   if [ "$kind" = plan ]; then
-    append_text="$(herd_execution_rules "$EXECUTION" "$WT" "$BRANCH")" || return 1
-    style_text="$(herd_plan_style "$ROOT_REPO")"
-    [ -z "$style_text" ] || append_text="$append_text"$'\n\n'"$style_text"
-    herd_write_plan_append "$append_file" "$append_text" >/dev/null || return 1
-    append=(--append-system-prompt-file "$append_file")
+    herd_append_args "$append_file"
+    if [ "${#HERD_APPEND[@]}" -gt 0 ]; then
+      append_text="$(herd_execution_rules "$EXECUTION" "$WT" "$BRANCH")" || return 1
+      style_text="$(herd_plan_style "$ROOT_REPO")"
+      [ -z "$style_text" ] || append_text="$append_text"$'\n\n'"$style_text"
+      herd_write_plan_append "$append_file" "$append_text" >/dev/null || return 1
+    fi
   fi
-  herd_agent_start "$name" "$pane" -- "$@" "${HERD_FLAGS[@]}" "${append[@]}" >/dev/null || return 1
+  herd_agent_start "$name" "$pane" -- "$@" "${HERD_FLAGS[@]}" "${HERD_APPEND[@]}" >/dev/null || return 1
   sid="$(herd_agent_session_id "$name")"
   if [ -n "$sid" ]; then SS ".plans[$i].$kind.session_id" "$sid"; fi
 }
 
 render_brief() {             # N KIND -> prints brief path
   local n="$1" kind="$2" i; i="$(idx "$n")"
-  local plan_path title out rules standards verify; plan_path="$(L ".plans[$i].path")"; title="$(L ".plans[$i].title")"
+  local plan_path title out rules standards verify deny style; plan_path="$(L ".plans[$i].path")"; title="$(L ".plans[$i].title")"
   out="$(sentinel "$n" "$kind").brief.md"
+  deny="$(herd_brief_deny_text "$ROOT_REPO")"
   if [ "$kind" = plan ]; then
     rules="$(herd_execution_rules "$EXECUTION" "$WT" "$BRANCH")" || herd_die "could not render the $EXECUTION execution rules"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/plan-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+    style="$(herd_plan_style "$ROOT_REPO")"; [ -n "$style" ] || style="none configured"
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/plan-brief.tmpl.md" DENY_LIST="$deny" PLAN_STYLE="$style" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
       PLAN_PATH="$plan_path" PLAN_TITLE="$title" PLAN_BASENAME="$(basename "$plan_path" .md)" \
-      WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" plan)" \
+      WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" plan)")" \
       EXECUTION="$EXECUTION" EXECUTION_RULES="$rules" \
       SENTINEL_DONE="$(sentinel "$n" plan).done" SENTINEL_FAILED="$(sentinel "$n" plan).failed" > "$out"
   elif [ "$kind" = audit ]; then
     # resolved here, not inline: a failing $( ) inside render.sh's arguments is ignored and
     # would render the brief with an empty standards path
     standards="$(herd_security_standards "$ROOT_REPO")"; verify="$(herd_verify_text "$ROOT_REPO" "$BASE")"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/audit-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
-      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" audit)" \
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/audit-brief.tmpl.md" DENY_LIST="$deny" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" audit)")" \
       RANGE="$(L ".plans[$i].audit.head_before")..HEAD" STANDARDS="$standards" VERIFY="$verify" \
       MAX_SLICES="$(herd_audit_max_slices "$ROOT_REPO")" FINDINGS="$(sentinel "$n" audit).findings.md" \
       SENTINEL_DONE="$(sentinel "$n" audit).done" SENTINEL_FAILED="$(sentinel "$n" audit).failed" > "$out"
   else
     standards="$(herd_review_standards "$ROOT_REPO")"; verify="$(herd_verify_text "$ROOT_REPO" "$BASE")"
-    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/review-brief.tmpl.md" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
-      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_stage_model "$RUN_JSON" review)" \
+    "$HERD_SCRIPTS_DIR/render.sh" "$HERD_TEMPLATES_DIR/review-brief.tmpl.md" DENY_LIST="$deny" SLUG="$SLUG" N="$n" TOTAL="$TOTAL" \
+      PLAN_TITLE="$title" WORKTREE="$WT" BRANCH="$BRANCH" BASE="$BASE" MODEL="$(herd_model_label "$(herd_stage_model "$RUN_JSON" review)")" \
       RANGE="$(L ".plans[$i].review.head_before")..HEAD" STANDARDS="$standards" VERIFY="$verify" \
       FINDINGS="$(sentinel "$n" review).findings.md" AUDIT_FINDINGS="$(sentinel "$n" audit).findings.md" \
       SENTINEL_DONE="$(sentinel "$n" review).done" SENTINEL_FAILED="$(sentinel "$n" review).failed" > "$out"
@@ -166,12 +172,14 @@ case "$CMD" in
     want="$(herd_stage_model "$RUN_JSON" "$kind")"
     if [ -f "$done_f" ]; then
       model_line="$(head -1 "$done_f")"
-      lc_line="$(printf '%s' "$model_line" | tr '[:upper:]' '[:lower:]')"   # sentinel may echo the on-screen "Sonnet 4.5"
-      lc_want="$(herd_model_family "$want")"                             # full id claude-opus-5-5 -> opus
-      case "$lc_line" in
-        model:*"$lc_want"*) ;;
-        *) do_fail "$kind-$n:model-mismatch" "sentinel says '$model_line', expected $want"; echo "FAILED model-mismatch: $model_line"; exit 2 ;;
-      esac
+      if herd_model_gate_enabled; then
+        lc_line="$(printf '%s' "$model_line" | tr '[:upper:]' '[:lower:]')"   # sentinel may echo the on-screen "Sonnet 4.5"
+        lc_want="$(herd_model_family "$want")"                             # full id claude-opus-5-5 -> opus
+        case "$lc_line" in
+          model:*"$lc_want"*) ;;
+          *) do_fail "$kind-$n:model-mismatch" "sentinel says '$model_line', expected $want"; echo "FAILED model-mismatch: $model_line"; exit 2 ;;
+        esac
+      fi
       # A clean audit is only as good as its record of what was read: without a complete,
       # self-consistent Coverage record `no findings` is unverifiable, so the stage is not finished.
       if [ "$kind" = audit ]; then
@@ -210,7 +218,8 @@ case "$CMD" in
     # A resumed session keeps its findings file: it may already have written it. A fresh one
     # has no memory of it, and a stale file would pass check on the previous attempt's record.
     start_fresh() { rm -f "$(sentinel "$n" "$kind").findings.md"; start_worker "$i" "$kind" "$pane"; }
-    if [ -n "$sid" ] && [ "$sid" != null ] && start_worker "$i" "$kind" "$pane" --resume "$sid"; then :
+    herd_resume_args "${sid:-}"
+    if [ -n "$sid" ] && [ "$sid" != null ] && start_worker "$i" "$kind" "$pane" "${HERD_RESUME[@]}"; then :
     else start_fresh || herd_die "could not restart $name"
     fi
     S ".plans[$i].$kind.restarts" "$(( restarts + 1 ))"

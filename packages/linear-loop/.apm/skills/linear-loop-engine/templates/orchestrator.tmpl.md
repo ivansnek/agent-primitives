@@ -29,9 +29,11 @@ human.
 - Never create a herdr workspace, tab or pane yourself; only the helpers do.
 - Never answer a brainstormer from your own judgment: every answer comes from an advisor
   subagent or from the human. Never upgrade a `NEEDS-HUMAN` to an answer, never drop one.
+<!-- agent:waiting -->
 - Every wait (`prompt-wait`, `wait`, `wait-run.sh`, `sleep`) runs with the Bash tool and
   `run_in_background: true`; never poll with sleep loops. Do nothing else for the unit until it
   returns.
+<!-- /agent:waiting -->
 - Re-read the ledger after every wake (`ledger get .status`, `unit ID`): it survives compaction
   and is the only memory you trust.
 - Only you talk to Linear and to the human. Brainstormers, advisors and herd runs never do.
@@ -150,20 +152,24 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
 
 1. **Status.** `ledger get .status`:
    - `created` → step 2, then step 3.
+<!-- agent:map-only-resume -->
    - `mapped` and `ledger get .map_only` is `true` → print the unit table from
      `{{RUN_DIR}}/PROGRESS.md` and "Exit this session (`/exit`), then continue with
      `/linear-loop --resume {{SLUG}}`", stop.
+<!-- /agent:map-only-resume -->
    - `mapped` and `.map_only` is `false` → `ledger set .status '"running"'`, step 2, step 4.
    - `running` → step 2, step 4.
    - `waiting-human` → read `ledger get .pause.file` and ask that question again (Human
      pause, step 4), end your turn. Handle the reply as Human pause says.
    - `done` → print the summary (step 5) and stop.
    - `failed` → print `ledger get .failed_reason` and the run dir, stop.
+<!-- agent:wake-check -->
 2. **Wake check** (only if `{{RUN_DIR}}/orchestrator.log` has no `wake check ok` line): run
    `sleep 20 && echo LOOP-WAKE-OK` with the Bash tool and `run_in_background: true`, then end
    your turn. When the harness wakes you with `LOOP-WAKE-OK`, `note "wake check ok"` and continue.
    If you are not woken within a minute the background-wake mechanism is broken:
    `fail "background wake did not fire"`, stop.
+<!-- /agent:wake-check -->
 3. **Phase 0 — map and order.** Only while the status is `created`. Once any unit has left
    `pending`, never run `map-apply` again: it resets every unit.
    1. One Linear read (the first given issue). Unreachable → write `Linear unreachable: <error>`
@@ -185,9 +191,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
       a name). `parent` is the parent's identifier or null. `blockedBy` lists the identifiers of
       every issue that blocks it (a `blocks` relation seen from the other issue counts too).
    5. `map-apply {{RUN_DIR}}/map.json`:
+<!-- agent:map-apply-resume -->
       - `OK <n>` → `ledger get .status`. `mapped` → print the unit table from PROGRESS.md and
         "Exit this session (`/exit`), then continue with `/linear-loop --resume {{SLUG}}`",
         stop. `running` → step 4.
+<!-- /agent:map-apply-resume -->
       - `PROBLEM` lines (exit 3) → one pause `map` covering all of them (Map problems below).
       - exit 1 `invalid issue id` → write the error line to a new file and `fail --file <file>`,
         stop. `malformed map` → your map.json is wrong: rebuild it from Linear (3, 4) once; again
@@ -223,10 +231,12 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
       2. `unit-start ID` → B. Then run the Linear sweep: it writes `started` (and
          `comment:parent-started`) now that the phase is `brainstorming`. A parent epic with a
          unit got its own when its `epic-design` unit started.
+<!-- agent:model-screen -->
       3. `screen AGENT` once: the Claude banner and status line name the model; it must be the `{{BRAINSTORM_FAMILY}}` family
          (the banner capitalizes it and adds a version). Write `<ID> model on screen: <text>` to a
          new file and `note --file <file>`.
          A different family → `fail "<ID>: wrong model on screen"`, stop. Do not send the brief.
+<!-- /agent:model-screen -->
       4. `prompt-wait AGENT "Read B and follow it exactly." 14400000` (background), then b.
    b. **After every settle.** `prompt-wait` or `wait` printed `SETTLED` → `outbox-next ID`.
       `GONE`, `STALLED` or `WAIT-ERROR` → `outbox-next ID` first: `DONE` → d, `FAILED` → the
@@ -241,8 +251,10 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
       - `ASK NN spec-ready <path>` → c.
       - `PENDING-DELIVERY NN P` (answered, never delivered) → **Deliver**.
       - `DONE` → d.
+<!-- agent:bs-failed-check -->
       - `FAILED` → pause `recovery-cap` with the text of `U/bs.failed`.
       - `NONE` (it stopped, no new message) → Recovery table.
+<!-- /agent:bs-failed-check -->
 
       **Deliver**: `prompt-wait AGENT "Read P and continue the brief at B." 14400000`
       (background). When it returns anything but `GONE` (the text was typed): `inbox-delivered
@@ -313,9 +325,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
          - `FAILED <stage>` → pause `exec-failed`: the herd run dir
            `{{ROOT}}/.claude/herd-runs/<uslug>`, the failed stage, and how to fix it by hand: a
            failed herd run's sessions stay alive, and herd's resume refuses a live orchestrator,
+<!-- agent:herd-resume-hint -->
            so exit its orchestrator first (`herdr agent prompt <uslug>-orch /exit`), then run
            `/execute-plans --resume <uslug>`. Options: continue (after the fix; `exec-resume`
            exits that orchestrator itself) or skip.
+<!-- /agent:herd-resume-hint -->
          - `ORCH-GONE` → `bump ID orch_gone`. 1 → `exec-resume ID`, then Watch again. Above 1 →
            pause `stuck`.
          - `STUCK created` or `STUCK stale` → pause `stuck`.
@@ -341,9 +355,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
    Keep this session open.
 
 ## Advisors
+<!-- agent:advisor-dispatch -->
 A fresh subagent each time (one per question message, one per spec review), model
 `{{ADVISOR_MODEL}}`, read-only. Read the prompt template, replace every `[FIELD]` with its value,
 and send the result as the subagent's prompt. Values:
+<!-- /agent:advisor-dispatch -->
 - `[ISSUE_FILE]` `U/issue.md` · `[EPIC_DESIGN]` E or `none` · `[DESIGN_WORKTREE]` `{{DESIGN_WORKTREE}}`
 - `[ADR_DIRS]` `{{DESIGN_WORKTREE}}/{{ADR_DIR}}` and `{{ROOT}}/{{ADR_DIR}}`
 - `[RULINGS_FILE]` `{{RUN_DIR}}/rulings.md`, or `none` while it does not exist
@@ -421,8 +437,10 @@ on, a blocker of an added issue) → another pause `map`; repeat until `OK`. "St
 4. End your turn with the question as your message: short, self-contained, options named,
    recommendation first.
 
+<!-- agent:human-reply -->
 The human's reply arrives in this session (Remote Control or terminal). `ledger get .pause` for
 its kind, unit and file. A reply that picks no option → ask again; the run stays paused.
+<!-- /agent:human-reply -->
 Otherwise write `human ruling: <the reply>` to a new file and `note --file <file>`; a rule that
 binds later units too (a product rule, a preference) → also write the rule to another new file
 and `ruling --file <file>`; then `unpause` and act. Brainstormers
@@ -449,6 +467,7 @@ For the brainstormer of unit ID (AGENT, brief B, T = 14400000). Run `screen AGEN
 the FIRST row that applies, then `bump ID <counter>`; if the printed count exceeds the cap,
 take the ↓ action instead. Always `note "<ID>: <counter> <count>"` before acting.
 
+<!-- agent:recovery-table -->
 | screen shows | counter | action | cap → ↓ |
 |---|---|---|---|
 | Running subagents listed (the skill's builder check), no error, no question | `subagents` | `wait AGENT T` (background), then b | 20 → `other` |
@@ -466,3 +485,4 @@ Every `prompt-wait` and `wait` above runs in the background and is followed by b
 with `--resume <session id>` (a fresh session if that fails), same model and flags, brief
 re-rendered. It prints `RESTART-LIMIT` after 2 restarts per unit → pause `recovery-cap`.
 Never restart a unit after `finish-agent`.
+<!-- /agent:recovery-table -->
