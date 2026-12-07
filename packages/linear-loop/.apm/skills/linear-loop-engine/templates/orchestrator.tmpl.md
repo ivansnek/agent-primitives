@@ -152,9 +152,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
 
 1. **Status.** `ledger get .status`:
    - `created` → step 2, then step 3.
+<!-- agent:map-only-resume -->
    - `mapped` and `ledger get .map_only` is `true` → print the unit table from
      `{{RUN_DIR}}/PROGRESS.md` and "Exit this session (`/exit`), then continue with
      `/linear-loop --resume {{SLUG}}`", stop.
+<!-- /agent:map-only-resume -->
    - `mapped` and `.map_only` is `false` → `ledger set .status '"running"'`, step 2, step 4.
    - `running` → step 2, step 4.
    - `waiting-human` → read `ledger get .pause.file` and ask that question again (Human
@@ -189,9 +191,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
       a name). `parent` is the parent's identifier or null. `blockedBy` lists the identifiers of
       every issue that blocks it (a `blocks` relation seen from the other issue counts too).
    5. `map-apply {{RUN_DIR}}/map.json`:
+<!-- agent:map-apply-resume -->
       - `OK <n>` → `ledger get .status`. `mapped` → print the unit table from PROGRESS.md and
         "Exit this session (`/exit`), then continue with `/linear-loop --resume {{SLUG}}`",
         stop. `running` → step 4.
+<!-- /agent:map-apply-resume -->
       - `PROBLEM` lines (exit 3) → one pause `map` covering all of them (Map problems below).
       - exit 1 `invalid issue id` → write the error line to a new file and `fail --file <file>`,
         stop. `malformed map` → your map.json is wrong: rebuild it from Linear (3, 4) once; again
@@ -319,9 +323,11 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
          - `FAILED <stage>` → pause `exec-failed`: the herd run dir
            `{{ROOT}}/.claude/herd-runs/<uslug>`, the failed stage, and how to fix it by hand: a
            failed herd run's sessions stay alive, and herd's resume refuses a live orchestrator,
+<!-- agent:herd-resume-hint -->
            so exit its orchestrator first (`herdr agent prompt <uslug>-orch /exit`), then run
            `/execute-plans --resume <uslug>`. Options: continue (after the fix; `exec-resume`
            exits that orchestrator itself) or skip.
+<!-- /agent:herd-resume-hint -->
          - `ORCH-GONE` → `bump ID orch_gone`. 1 → `exec-resume ID`, then Watch again. Above 1 →
            pause `stuck`.
          - `STUCK created` or `STUCK stale` → pause `stuck`.

@@ -144,8 +144,31 @@ assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a moved HEAD fails th
 L restart ENG-12 >/dev/null; sentinel
 out="$(L check-bs ENG-12)" && rc=0 || rc=$?;  assert_eq "$rc" 2 "restart does not launder a moved HEAD"
 cx; L unit-start ENG-12 >/dev/null; L unit-set ENG-12 .bs_head null; sentinel
-assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
-printf x > "$wt/s.txt"; git -C "$wt" add s.txt; assert_exit 2 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a missing baseline fails the check, it is not skipped"
+assert_contains "$out" "no baseline commit recorded" "and says why"
+# bs.failed: the reported failure comes first, a git write is added after it
+cx; L unit-start ENG-12 >/dev/null; printf 'model: x\nreason: stuck\n' > "$u/bs.failed"
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$out $rc" "$(printf 'FAILED\nmodel: x\nreason: stuck 2')" "failed and clean: the old output, unchanged"
+git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m sneaky
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?
+assert_eq "$(sed -n 1,3p <<<"$out" | tr '\n' '|') $rc" "FAILED|model: x|reason: stuck| 2" "failed and written: the original reason is kept first"
+assert_contains "$out" "FAILED git-write" "and the git write is added"
+# no sentinel yet: a write already made is flagged, a clean worktree still reads NONE
+cx; L unit-start ENG-12 >/dev/null
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?; assert_eq "$(head -1 <<<"$out") $rc" "NONE 3" "running and clean: NONE"
+printf x > "$wt/q.txt"; git -C "$wt" add q.txt
+out="$(L check-bs ENG-12)" && rc=0 || rc=$?; assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "running and staged: flagged before any sentinel"
+cx; assert_exit 3 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12                   # no unit-start, no baseline, no sentinel: nothing to check
+# the main checkout's stash list: a change is a warning on stderr, never a failure
+cx; L unit-start ENG-12 >/dev/null; sentinel
+err="$(L check-bs ENG-12 2>&1 >/dev/null)"; assert_eq "$err" "" "stash list unchanged: no warning"
+printf y > "$r/tracked-probe.txt"; git -C "$r" add tracked-probe.txt; git -C "$r" -c user.name=t -c user.email=t@t stash -q
+out="$(L check-bs ENG-12 2>"$r/err")" && rc=0 || rc=$?
+assert_eq "$out $rc" "DONE 0" "a stash in the main checkout does not fail the unit"
+assert_contains "$(cat "$r/err")" "WARNING main-checkout-stash" "but it is warned about"
+cx; L unit-start ENG-12 >/dev/null; sentinel; printf x > "$wt/s.txt"; git -C "$wt" add s.txt; assert_exit 2 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
 cx; L unit-start ENG-12 >/dev/null; sentinel; printf x > "$r/own.txt"; git -C "$r" add own.txt
 assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12
 # a claude run never runs the git-write check and keeps its model gate
@@ -172,7 +195,7 @@ assert_contains "$(grep 'agent start eng-12-orch' "$FAKE_HERDR_LOG")" "--kind cl
 # ---- templates: markers -----------------------------------------------------------
 T="$LOOP/templates"
 assert_eq "$(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u | tr '\n' ' ')" \
-  "advisor-dispatch builder-check deny-list human-reply model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
+  "advisor-dispatch builder-check deny-list herd-resume-hint human-reply map-apply-resume map-only-resume model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
 for f in orchestrator brainstorm-brief; do
   assert_eq "$(grep -cE '^<!-- agent:' "$T/$f.tmpl.md")" "$(grep -cE '^<!-- /agent:' "$T/$f.tmpl.md")" "$f: markers are paired"
 done
@@ -197,6 +220,11 @@ assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -c '{{' || true)" 0 "codex br
 assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -cE '^<!-- /?agent:' || true)" 0 "no raw marker in a rendered file"
 for n in $(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u); do assert_file "$T/agents/codex/$n.md" "fragment $n"; done
 assert_not_contains "$orch" "LOOP-WAKE-OK" "no wake check on codex"
+assert_not_contains "$orch" "/linear-loop --resume" "codex orchestrator types no Claude slash command to resume"
+assert_not_contains "$orch" "/execute-plans --resume" "codex orchestrator names no herd slash command"
+assert_not_contains "$brief" "/linear-loop --resume" "codex brainstormer brief names no slash command"
+assert_not_contains "$brief" "/execute-plans --resume" "codex brainstormer brief names no herd slash command"
+assert_contains "$orch" "launch.sh --resume $(basename "$run")" "codex orchestrator resumes through the launcher script"
 assert_contains "$orch" "wait-run.sh <herd ledger> <orch name> 300 " "the watcher is called in stretches"
 assert_contains "$orch" '`TIMEOUT`' "the orchestrator knows the timeout result"
 assert_contains "$orch" 'never repeat `prompt-wait`' "a timed-out prompt is not typed twice"

@@ -105,6 +105,8 @@ assert_contains "$orch" "never send the same prompt again" "a timed-out prompt-w
 assert_contains "$orch" "never poll with sleep loops" "sleep-loop rule kept"
 assert_contains "$orch" '`/herd/scripts/launch.sh --resume s`' "codex resume instruction is the launcher"
 assert_not_contains "$orch" "/execute-plans" "codex orchestrator names no slash command"
+# no herd template names the Claude resume command outside an agent block
+assert_eq "$(awk '/^<!-- agent:/{b=1} /^<!-- \/agent:/{b=0; next} !b && /\/execute-plans --resume/{n++} END{print n+0}' "$HERD"/templates/*.tmpl.md)" 0 "herd templates: /execute-plans --resume only inside agent blocks"
 for row in subagents context api_error question gone unfinished coverage stalled wait_error other; do
   assert_contains "$orch" "| \`$row\` |" "codex recovery table keeps the $row counter"
 done
