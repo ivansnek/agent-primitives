@@ -112,10 +112,11 @@ dry_start() {                # PANE MODEL PROMPT
 }
 
 report() {                   # VERB
-  local ws units agent_line="" remote_line
+  local ws units agent_line="" remote_line resume_cmd="/linear-loop --resume $SLUG"
   if [ "$HERD_AGENT" = claude ]; then
     remote_line="Remote Control session '$SLUG': open claude.ai/code or the Claude mobile app"
   else
+    resume_cmd="$LOOP_DIR/scripts/launch.sh --resume $SLUG"
     agent_line="  agent         $HERD_AGENT
 "
     remote_line="none on $HERD_AGENT: answer in the orchestrator's terminal (herdr agent focus $ORCH)"
@@ -137,7 +138,7 @@ ${agent_line}  remote        $remote_line
   progress      $RUN_DIR/PROGRESS.md
   watch         herdr agent list | jq '.result.agents[] | {name, agent_status}'
   abort         herdr agent send-keys $ORCH ctrl+c   then   herdr agent prompt $ORCH /exit
-  resume        /linear-loop --resume $SLUG
+  resume        $resume_cmd
 REPORT
   if [ "$(herd_ledger_get "$RUN_JSON" .map_only)" = true ]; then
     echo "  map only      stops after the dependency map; resume runs it"

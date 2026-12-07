@@ -126,9 +126,12 @@ a sandbox: run it only on issues from authors you trust.
   state file is `units/<uslug>/watch.state` in the run dir; it keeps the `STUCK` clocks across
   stretches.
 - **Push block.** The design worktree gets a push block (a blocked `git push` fails with exit
-  128). Push finished branches from the main checkout.
+  128). On a Codex run the human pushes finished branches from the main checkout. The push
+  block and `check-bs` cover the design worktree only: a brainstormer's `git push` or other git
+  write issued from the main checkout is not denied and not detected.
 - **Deny list.** When `.claude/herd.config.json` sets `disallowedTools`, Codex needs a
-  matching `.codex/rules` file committed on the base; the launch refuses without it.
+  `.codex/rules/*.rules` file committed on the base; the launch refuses without one. Its content
+  is not compared with `disallowedTools`, so check that it forbids the commands you listed.
 - **Brainstormer git rules.** Codex has no per-command denies for the brainstormer, so
   `check-bs` replaces them: it prints `FAILED git-write` when the design worktree's HEAD moved
   from the baseline `.units[].bs_head` or files are staged. The main checkout is not checked:

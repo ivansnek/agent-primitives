@@ -35,6 +35,8 @@ assert_contains "$(cat "$FAKE_HERDR_LOG")" "agent start sample-feature-orch --ki
 assert_contains "$out" "agent         codex" "report names the agent"
 assert_contains "$out" "sample-feature-plan-N (gpt-6.2-sol) / sample-feature-audit-N (codex default)" "report labels unpinned models"
 assert_contains "$out" "git push is blocked in this worktree; push the branch from $r" "report says where to push from"
+assert_contains "$out" "  resume        $HERD/scripts/launch.sh --resume sample-feature" "codex report gives the script form of resume"
+assert_not_contains "$out" "/execute-plans --resume" "codex report has no slash command"
 assert_exit 128 git -C "$wt" push origin feat/sample-feature
 assert_not_contains "$(cat "$run/orchestrator.md")" "{{" "orchestrator file still renders"
 
@@ -53,6 +55,7 @@ assert_eq "$(git -C "$wt" config --get remote.origin.pushurl)" "herd-push-blocke
 r4="$(make_repo)"; cd "$r4"; out="$(L "$plan" 2>&1)"
 assert_eq "$(printf '%s\n' "$out" | grep -c '^$')" 0 "claude report has no blank line"
 assert_not_contains "$out" "push          " "claude report has no push line"
+assert_contains "$out" "  resume        /execute-plans --resume " "claude report keeps the slash command"
 
 # ---- a ledger from before the flag is a claude run
 r2="$(make_repo)"; cd "$r2"; L "$plan" >/dev/null 2>&1; run2="$r2/.claude/herd-runs/sample-feature"

@@ -44,9 +44,11 @@ report() {   # report RUN_JSON
   review_model="$(herd_ledger_get "$j" .models.review)"; execution="$(herd_ledger_execution "$j")"
   agent="$(herd_ledger_agent "$j")"
   orch_model="$(herd_model_label "$orch_model")"; plan_model="$(herd_model_label "$plan_model")"; review_model="$(herd_model_label "$review_model")"
+  local resume_cmd="/execute-plans --resume $slug"
   local agent_line="" push_line=""   # codex-only lines carry their own newline: claude output stays byte-identical
   if [ "$agent" = codex ]; then
     agent_line=$'  agent         codex\n'
+    resume_cmd="$HERD_DIR/scripts/launch.sh --resume $slug"
     push_line="  push          git push is blocked in this worktree; push the branch from $(herd_ledger_get "$j" .root)"$'\n'
   fi
   cat <<EOF
@@ -62,7 +64,7 @@ $push_line  plans
 $(jq -r '.plans[] | "    \(.index). \(.title)"' "$j")
   watch         herdr agent list | jq '.result.agents[] | {name, agent_status}'
   abort         herdr agent send-keys $slug-orch ctrl+c   then   herdr agent prompt $slug-orch /exit
-  resume        /execute-plans --resume $slug
+  resume        $resume_cmd
 EOF
 }
 

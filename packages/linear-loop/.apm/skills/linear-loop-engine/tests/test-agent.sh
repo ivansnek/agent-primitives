@@ -20,6 +20,8 @@ assert_contains "$start" "-- -m gpt-6.2-sol --dangerously-bypass-approvals-and-s
 assert_not_contains "$start" "--remote-control" "no remote control"
 assert_contains "$(cat "$r/report")" "agent         codex" "report names the agent"
 assert_not_contains "$(cat "$r/report")" "Remote Control" "report does not offer Remote Control"
+assert_contains "$(cat "$r/report")" "  resume        $LOOP/scripts/launch.sh --resume eng-1-loop" "codex report gives the script form of resume"
+assert_not_contains "$(cat "$r/report")" "/linear-loop --resume" "codex report has no slash command"
 assert_contains "$(cat "$r/report")" "herdr agent focus eng-1-loop-loop" "report says where to answer"
 # resume reads the pin
 : > "$FAKE_HERDR_LOG"; "$LA" --resume eng-1-loop >/dev/null
@@ -28,6 +30,7 @@ assert_contains "$(grep 'agent start' "$FAKE_HERDR_LOG")" "--kind codex" "resume
 new; "$LA" ENG-1 >"$r/report" 2>&1
 assert_eq "$(jq -r .agent "$run/run.json")" claude "default agent pinned"
 assert_not_contains "$(cat "$r/report")" "agent  " "claude report has no agent line"
+assert_contains "$(cat "$r/report")" "  resume        /linear-loop --resume eng-1-loop" "claude report keeps the slash command"
 jq 'del(.agent)' "$run/run.json" > "$r/t" && mv "$r/t" "$run/run.json"; : > "$FAKE_HERDR_LOG"
 "$LA" --resume eng-1-loop >/dev/null
 assert_contains "$(grep 'agent start' "$FAKE_HERDR_LOG")" "--kind claude --pane wT:p2 --timeout 120000 -- --model fable --permission-mode bypassPermissions --remote-control eng-1-loop" "old ledger resumes as claude"
@@ -208,6 +211,17 @@ out="$( ("$tl/scripts/launch.sh" --agent codex ENG-1 2>&1) || true )"; rc=0; "$t
 assert_eq "$rc" 1 "an unpassed fragment key stops the launch"
 assert_contains "$out" "could not render" "and says so"
 assert_eq "$(grep -c 'agent start' "$FAKE_HERDR_LOG" || true)" 0 "no agent was started"
+# ---- wait-run.sh: a planted state file is never evaluated ---------------------------
+d="$(cd "$(mktemp -d)" && pwd)"; j="$d/run.json"; st="$d/watch.state"; mark="$d/MARKER"
+printf '{"result":{"agents":[{"name":"x-orch"}]}}\n' > "$FAKE_HERDR_STATE/agents.json"
+jq -n --arg l "$j" --arg c "a[\$(touch $mark)]" '{ledger: $l, created_since: $c, updated: "", updated_since: null}' > "$st"
+out="$(LOOP_POLL_SECONDS=0 "$LOOP/scripts/wait-run.sh" "$j" x-orch 0 "$st" 2>&1)" && rc=0 || rc=$?
+assert_eq "$([ -e "$mark" ] && echo created || echo absent)" absent "a planted created_since is not evaluated"
+assert_eq "$out" "TIMEOUT" "a planted state starts fresh: the stretch ends as on a first call"
+assert_eq "$(jq -r .created_since "$st")" "$(jq -r .created_since "$st" | grep -E '^[0-9]+$' || echo bad)" "fresh state holds a number"
+jq -n --arg l "$j" --arg u "a[\$(touch $mark)]" '{ledger: $l, created_since: null, updated: "-", updated_since: $u}' > "$st"
+LOOP_POLL_SECONDS=0 "$LOOP/scripts/wait-run.sh" "$j" x-orch 0 "$st" >/dev/null 2>&1 || true
+assert_eq "$([ -e "$mark" ] && echo created || echo absent)" absent "a planted updated_since is not evaluated"
 # ---- docs -------------------------------------------------------------------------
 skill="$(cat "$LOOP/SKILL.md")"; prompt="$(cat "$LOOP/../../prompts/linear-loop.prompt.md")"
 for s in '## Launching' '## Running on Codex' '--agent claude|codex' 'FAILED git-write' 'bs_head' 'TIMEOUT' 'watch.state' \

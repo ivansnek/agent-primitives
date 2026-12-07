@@ -32,6 +32,10 @@ if [ -n "$STATE" ]; then
         | [(.created_since // "" | tostring), (.updated // ""), (.updated_since // "" | tostring)] | .[]' \
         "$STATE" 2>/dev/null)"; then
     { IFS= read -r created_since; IFS= read -r updated; IFS= read -r updated_since; } <<<"$saved" || true
+    # the values reach bash arithmetic: anything but digits means the file is not ours, so start fresh
+    if ! [[ "$created_since" =~ ^[0-9]*$ && "$updated_since" =~ ^[0-9]*$ ]]; then
+      created_since=""; updated=""; updated_since=""
+    fi
   fi
 else
   now() { echo "$SECONDS"; }
