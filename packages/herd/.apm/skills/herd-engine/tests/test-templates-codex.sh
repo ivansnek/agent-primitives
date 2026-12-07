@@ -151,4 +151,6 @@ assert_contains "$skill" ".codex/rules" "skill says what disallowedTools needs o
 assert_contains "$skill" "unverified" "skill says the Codex path is unverified"
 assert_contains "$prompt" "[--agent claude|codex]" "prompt argument hint carries the flag"
 assert_contains "$prompt" "--agent codex" "prompt documents the flag"
+guard="$(cat "$HERD/agents/openai.yaml" 2>/dev/null || true)"
+assert_contains "$guard" "allow_implicit_invocation: false" "codex may not invoke the engine skill on its own"
 finish

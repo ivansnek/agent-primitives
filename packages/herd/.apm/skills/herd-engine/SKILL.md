@@ -21,7 +21,7 @@ From the repo root, on Codex, run the launcher directly:
 ```
 
 Type it in a terminal or hand it to Codex as a command. It needs no skill invocation, so it
-works whether or not Codex loads this skill.
+works whether or not Codex loads this skill. `agents/openai.yaml` sets `allow_implicit_invocation: false`, so Codex should load the skill only when the user names it; this is unverified on a real Codex.
 
 On Claude Code the package's slash-command prompt does the same job: it passes its
 arguments to `scripts/launch.sh` unchanged.
