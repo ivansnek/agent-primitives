@@ -144,7 +144,9 @@ a sandbox: run it only on issues from authors you trust.
   (a missing baseline is a failure, never a skipped comparison). It runs on every `check-bs`
   that follows a unit-start: after `bs.done`, after `bs.failed` (the `FAILED` line and the
   reported text stay first, and `FAILED git-write` with its reason is added after them), and
-  while no sentinel exists yet (then `FAILED git-write` replaces `NONE`). The main checkout is not checked for
+  while no sentinel exists yet (then `FAILED git-write` replaces `NONE`). The Codex orchestrator
+  runs `check-bs ID` itself when `outbox-next` prints `FAILED` or `NONE`, and puts its whole
+  output in the `recovery-cap` pause, so a git write is reported there. The main checkout is not checked for
   commits or working-tree changes, because a brainstormer's writes there cannot be
   told from yours. The one thing watched there is the stash list: unit-start records it as
   `.units[].bs_stash`, and a later difference prints a `WARNING main-checkout-stash` line on

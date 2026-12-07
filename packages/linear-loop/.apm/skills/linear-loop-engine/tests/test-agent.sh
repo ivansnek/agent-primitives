@@ -195,7 +195,7 @@ assert_contains "$(grep 'agent start eng-12-orch' "$FAKE_HERDR_LOG")" "--kind cl
 # ---- templates: markers -----------------------------------------------------------
 T="$LOOP/templates"
 assert_eq "$(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u | tr '\n' ' ')" \
-  "advisor-dispatch builder-check deny-list herd-resume-hint human-reply map-apply-resume map-only-resume model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
+  "advisor-dispatch bs-failed-check builder-check deny-list herd-resume-hint human-reply map-apply-resume map-only-resume model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
 for f in orchestrator brainstorm-brief; do
   assert_eq "$(grep -cE '^<!-- agent:' "$T/$f.tmpl.md")" "$(grep -cE '^<!-- /agent:' "$T/$f.tmpl.md")" "$f: markers are paired"
 done
@@ -220,6 +220,8 @@ assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -c '{{' || true)" 0 "codex br
 assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -cE '^<!-- /?agent:' || true)" 0 "no raw marker in a rendered file"
 for n in $(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u); do assert_file "$T/agents/codex/$n.md" "fragment $n"; done
 assert_not_contains "$orch" "LOOP-WAKE-OK" "no wake check on codex"
+assert_contains "$orch" "run \`check-bs ID\` first, then pause \`recovery-cap\` with all of its output" "codex: a bs.failed pause carries check-bs's output"
+assert_contains "$orch" "When it prints \`FAILED" "codex: a quiet brainstormer is checked for a git write before the recovery table"
 assert_not_contains "$orch" "/linear-loop --resume" "codex orchestrator types no Claude slash command to resume"
 assert_not_contains "$orch" "/execute-plans --resume" "codex orchestrator names no herd slash command"
 assert_not_contains "$brief" "/linear-loop --resume" "codex brainstormer brief names no slash command"

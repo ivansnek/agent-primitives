@@ -251,8 +251,10 @@ Announce once: "Linear loop {{SLUG}}: {{GIVEN_IDS}}." Then:
       - `ASK NN spec-ready <path>` → c.
       - `PENDING-DELIVERY NN P` (answered, never delivered) → **Deliver**.
       - `DONE` → d.
+<!-- agent:bs-failed-check -->
       - `FAILED` → pause `recovery-cap` with the text of `U/bs.failed`.
       - `NONE` (it stopped, no new message) → Recovery table.
+<!-- /agent:bs-failed-check -->
 
       **Deliver**: `prompt-wait AGENT "Read P and continue the brief at B." 14400000`
       (background). When it returns anything but `GONE` (the text was typed): `inbox-delivered
