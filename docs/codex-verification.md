@@ -13,7 +13,7 @@ Fill in the run record, then fill in the result column of each table row and tic
 
 ## Flags to confirm
 
-Each row is something the engine assumes about Codex or herdr. Run the check, write what you saw in the result column, and note any difference from the assumption. The engine's own `[verify]` markers are in `packages/herd/.apm/skills/herd-engine/scripts/lib.sh`; run `grep -n 'verify' packages/herd/.apm/skills/herd-engine/scripts/lib.sh` to see the current list, because rows here should be added or removed when it changes.
+Each row is something the engine assumes about Codex or herdr. Run the check, write what you saw in the result column, and note any difference from the assumption. The engine's own `[verify]` markers are in `packages/herd/.apm/skills/herd-engine/scripts/lib.sh`; run `grep -n '\[verify\]' packages/herd/.apm/skills/herd-engine/scripts/lib.sh` to see the current list, because rows here should be added or removed when it changes. Rows without a `[verify]` marker (`/exit`, session id, multi-agent, and similar) come from sections 2 and 3 of the design spec.
 
 | What the engine assumes | How to check | Result |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Tick a box only after the "Pass when:" line is true. Use the plain bullets for w
 - [ ] 3. A one-plan herd run with `--agent codex` reaches `done`: the worker commits in the worktree, audit and review write sentinels, `git push` from the worktree fails.
   - Pass when: the run's state reaches `done`, the worktree has the worker's commits, both sentinel files exist, and `git push` from inside the worktree is refused.
   - Observe: after the run, `extensions.worktreeConfig=true` is still set in the shared repo config (the README says it stays). Record it; do not treat it as a failure.
-  - Observe: with a `pushInsteadOf` rewrite configured for the remote, run `git push` from the worktree and record whether it is blocked. The README says such a push is not caught, so this is a record of behavior only.
+  - Observe: with a `pushInsteadOf` rewrite configured for the remote, run `git push` from the worktree and confirm that a `pushInsteadOf` rewrite does not let a push out of the worktree. The engine does not inspect it; one scratch test suggested it stays blocked. Record the result; this is unverified.
 - [ ] 4. A committed `.codex/rules` file stops a forbidden command with approvals off, or it does not and the README's sentence about rules is changed to say so.
   - Pass when: with a committed `.codex/rules/*.rules` file forbidding a command and the bypass flag on, Codex refuses that command; or it runs the command, and the README is changed to say that rules are not enforced under the bypass flag.
   - Observe: the launch gate only checks that a committed `.codex/rules/*.rules` file exists. It does not read or compare the contents, so a file that does not forbid what the brief lists still passes the gate. Confirm that by launching with an unrelated rules file.

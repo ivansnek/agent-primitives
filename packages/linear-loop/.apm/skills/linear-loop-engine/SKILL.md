@@ -143,7 +143,7 @@ Prerequisites: Linear tools configured in Codex (`codex mcp add ...`, or `[mcp_s
 `~/.codex/config.toml`); Codex multi-agent support, for the advisors and builder checks;
 superpowers installed for Codex.
 
-This path has not been verified on a real Codex install; see the checklist in the README.
+This path has not been verified on a real Codex install; see the checklist in `docs/codex-verification.md`.
 The package relies on these unverified facts:
 
 - `/exit` and `/compact` exist in Codex.
