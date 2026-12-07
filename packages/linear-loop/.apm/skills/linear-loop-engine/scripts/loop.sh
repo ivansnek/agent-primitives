@@ -469,7 +469,7 @@ render_brief() {             # (after unit_ctx) -> brief path
 start_agent() {              # NAME PANE [extra agent args...]
   local name="$1" pane="$2"; shift 2
   herd_worker_flags "$(L .models.brainstorm)" "$(L .root)"
-  # appended to herd's flags, which end in --disallowedTools: the brainstormer writes no git state
+  # appended to herd's flags, which end in the deny list: the brainstormer writes no git state
   herd_flags_add_deny "Bash(git commit:*)" "Bash(git add:*)" "Bash(git checkout:*)" "Bash(git switch:*)" \
     "Bash(git stash:*)" "Bash(git reset:*)"
   herd_agent_start "$name" "$pane" -- "$@" "${HERD_FLAGS[@]}" >/dev/null
@@ -629,6 +629,7 @@ exec_record() {              # LOG_NOTE (after exec_prepare and a launch) carrie
 exec_unit() {                # ID -> HERD-RUN line
   local tip flag v flags=()
   unit_ctx "$1"
+  rm -f "$UDIR/watch.state"                                 # clocks of a dead orchestrator
   exec_prepare
   tip="$(L '.stack_tip // ""')"
   [ -n "$tip" ] || herd_die "loop: no stack tip in the ledger"
@@ -667,6 +668,7 @@ exit_failed_orch() {         # HERD_RUN_JSON
 exec_resume() {              # ID -> HERD-RUN line
   local phase j
   unit_ctx "$1"
+  rm -f "$UDIR/watch.state"                                 # clocks of a dead orchestrator
   if [ -n "$(unit_get "$I" '.branch // ""')" ]; then
     exit_failed_orch "$(herd_ledger)"
     herd_launch --resume "$USLUG"

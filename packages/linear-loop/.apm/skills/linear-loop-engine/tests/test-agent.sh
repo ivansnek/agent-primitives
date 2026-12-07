@@ -153,7 +153,8 @@ exec_ready() {  # on the current run: a planning ENG-12 with a spec and plan, as
   L unit-set ENG-10 . "$(L unit ENG-10 | jq '.phase="done"')"
   L unit-set ENG-12 . "$(L unit ENG-12 | jq --arg s "$spec" --arg p "$plan" '.spec=$s | .plan=$p | .phase="planning"')"
 }
-cx; exec_ready; L exec ENG-12 >/dev/null
+cx; exec_ready; mkdir -p "$run/units/eng-12"; echo stale > "$run/units/eng-12/watch.state"; L exec ENG-12 >/dev/null
+assert_eq "$([ -e "$run/units/eng-12/watch.state" ] && echo kept || echo removed)" removed "exec clears a leftover watch.state"
 assert_eq "$(jq -r .agent "$r/.claude/herd-runs/eng-12/run.json")" codex "herd run follows the loop's agent"
 use_fake_herdr; r="$(make_repo)"; run="$(make_loop_run "$r")"
 L() { "$LOOP/scripts/loop.sh" "$run" "$@"; }; exec_ready; L exec ENG-12 >/dev/null
