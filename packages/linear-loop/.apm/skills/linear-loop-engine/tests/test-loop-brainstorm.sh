@@ -241,6 +241,19 @@ for s in ../outside.md "$r/outside.md" docs/superpowers/specs/../../../outside.m
 done
 
 # ---- restart, finish-agent, bump, herd pass-throughs --------------------------------
+# a fresh brainstorm starts with an empty conversation; the old one is kept under attempts/
+fresh; L unit-start ENG-12 >/dev/null; assert_no_file "$u/attempts" "a first start archives nothing"
+for n in 01 02; do printf 'kind: question\nold %s\n' "$n" > "$u/outbox/$n.md"; printf 'a\n' > "$r/a.md"; L inbox-write ENG-12 "$n" "$r/a.md" >/dev/null; L inbox-delivered ENG-12 "$n"; done
+L unit-set ENG-12 .revisions 2; L unit-set ENG-12 .restarts 2; L bump ENG-12 unfinished >/dev/null
+L restart ENG-12 >/dev/null 2>&1 || true; assert_file "$u/outbox/02.md" "restart keeps the conversation"
+L unit-start ENG-12 >/dev/null
+assert_eq "$(L outbox-next ENG-12)" "NONE" "fresh brainstorm: nothing asked yet"
+printf 'kind: question\nnew\n' > "$u/outbox/01.md"
+assert_eq "$(L outbox-next ENG-12)" "ASK 01 question $u/outbox/01.md" "fresh brainstorm: its first message is not taken for an answered one"
+assert_contains "$(cat "$u/attempts/01/outbox/02.md")" "old 02" "the old messages are archived"
+assert_file "$u/attempts/01/inbox/02.md" "with their answers"
+assert_eq "$(led '.units[1] | "\(.revisions) \(.restarts) \(.recovery | length)"')" "0 0 0" "a fresh brainstorm gets fresh counters"
+L unit-start ENG-12 >/dev/null; assert_contains "$(cat "$u/attempts/02/outbox/01.md")" "new" "each attempt has its own archive"
 fresh; assert_contains "$(err restart ENG-12)" "loop: ENG-12 has no pane" "restart before start"
 L unit-start ENG-12 >/dev/null; : > "$wt/keep"; : > "$u/bs.failed"; : > "$u/bs.done"; rm "$u/brief.md"; : > "$FAKE_HERDR_LOG"
 assert_eq "$(L restart ENG-12)" "$u/brief.md" "restart prints the brief"

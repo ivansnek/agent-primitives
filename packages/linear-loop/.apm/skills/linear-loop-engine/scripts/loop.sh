@@ -505,6 +505,17 @@ record_session() {           # NAME (after unit_ctx)
   local sid; sid="$(herd_agent_session_id "$1")"
   [ -z "$sid" ] || write "" '.units[$i].session_id = $s' --argjson i "$I" --arg s "$sid"
 }
+# A fresh brainstorm numbers its messages from 01 again, and outbox-next looks only at the highest
+# number, so an earlier attempt's messages must not stay where the new ones go.
+archive_attempt() {          # (after unit_ctx) move outbox/ and inbox/ to attempts/NN/, when they hold anything
+  local d n=1 dest
+  [ -n "$(ls -A "$UDIR/outbox" "$UDIR/inbox" 2>/dev/null | grep -v ':$' || true)" ] || return 0
+  while dest="$UDIR/attempts/$(printf '%02d' "$n")"; [ -e "$dest" ]; do n=$(( n + 1 )); done
+  mkdir -p "$dest" || return 1
+  for d in outbox inbox; do
+    [ ! -d "$UDIR/$d" ] || mv "$UDIR/$d" "$dest/$d" || return 1
+  done
+}
 unit_start() {               # ID -> brief path
   local name wt tip sha ws brief tab_json pane tab stash
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR  # they would redirect "git -C" below
@@ -521,6 +532,7 @@ unit_start() {               # ID -> brief path
   { git -C "$wt" checkout -q -f --detach "$sha" && git -C "$wt" clean -q -f -d; } >&2 \
     || herd_die "loop: design worktree could not be reset to $tip: $wt"
   rm -f "$UDIR/bs.done" "$UDIR/bs.failed"                # stale sentinels from an earlier attempt
+  archive_attempt || herd_die "loop: could not archive the earlier messages of $UNIT: $UDIR"
   brief="$(render_brief)" || exit 1
   tab_json="$("$HERDR_BIN" tab create --workspace "$ws" --cwd "$wt" --label "bs-$USLUG" --no-focus)"
   pane="$(herd_json_field "$tab_json" '.result.root_pane.pane_id')"; tab="$(herd_json_field "$tab_json" '.result.tab.tab_id')"
@@ -530,7 +542,8 @@ unit_start() {               # ID -> brief path
     herd_die "loop: could not start $name in $pane"
   fi
   write "started $name in $pane" \
-    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .bs_head = $head | .bs_stash = $stash | .phase = "brainstorming")' \
+    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .bs_head = $head | .bs_stash = $stash | .phase = "brainstorming"
+      | .revisions = 0 | .restarts = 0 | .recovery = {})' \
     --argjson i "$I" --arg pane "$pane" --arg tab "$tab" --arg base "$tip" --arg head "$sha" --arg stash "$stash"
   record_session "$name"
   printf '%s\n' "$brief"
