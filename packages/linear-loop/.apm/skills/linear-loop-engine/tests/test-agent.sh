@@ -207,4 +207,16 @@ out="$( ("$tl/scripts/launch.sh" --agent codex ENG-1 2>&1) || true )"; rc=0; "$t
 assert_eq "$rc" 1 "an unpassed fragment key stops the launch"
 assert_contains "$out" "could not render" "and says so"
 assert_eq "$(grep -c 'agent start' "$FAKE_HERDR_LOG" || true)" 0 "no agent was started"
+# ---- docs -------------------------------------------------------------------------
+skill="$(cat "$LOOP/SKILL.md")"; prompt="$(cat "$LOOP/../../prompts/linear-loop.prompt.md")"
+for s in '## Launching' '## Running on Codex' '--agent claude|codex' 'FAILED git-write' 'bs_head' 'TIMEOUT' 'watch.state' \
+         'templates/agents/codex' 'codex mcp add' 'not been verified on a real Codex' 'main checkout is not checked'; do
+  assert_contains "$skill" "$s" "skill documents $s"
+done
+assert_contains "$skill" ".agents/skills/linear-loop-engine/scripts/launch.sh --agent codex" "skill gives the direct Codex command (no skill invocation needed)"
+assert_contains "$(sed -n 1,6p "$LOOP/SKILL.md")" "disable-model-invocation: true" "the engine skill keeps its invocation guard"
+assert_contains "$skill" "run it only on issues from authors you trust" "trust warning unchanged"
+assert_contains "$skill" "permissions bypassed" "trust warning names the bypass"
+assert_contains "$prompt" "--agent claude|codex" "prompt documents the flag"
+assert_contains "$prompt" '[--agent <claude|codex>]' "argument hint has the flag"
 finish
