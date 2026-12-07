@@ -61,4 +61,26 @@ assert_exit 128 git -C "$wt" push origin HEAD:refs/heads/probe2
 # a claude run's design worktree can push
 new; bare="$(mktemp -d)"; git init -q --bare "$bare"; git -C "$r" remote add origin "$bare"; "$LA" ENG-1 >/dev/null
 assert_exit 0 git -C "$wt" push origin HEAD:refs/heads/probe
+# ---- wait-run.sh stretches --------------------------------------------------------
+use_fake_herdr; d="$(mktemp -d)"; j="$d/run.json"; st="$d/watch.state"; export LOOP_POLL_SECONDS=0
+printf '{"result":{"agents":[{"name":"x-orch"}]}}\n' > "$FAKE_HERDR_STATE/agents.json"
+W() { "$LOOP/scripts/wait-run.sh" "$j" x-orch "$@"; }
+printf '{"status":"running","updated_at":"a"}' > "$j"
+out="$(W 0 "$st")" && rc=0 || rc=$?;  assert_eq "$out $rc" "TIMEOUT 8" "a stretch ends with TIMEOUT"
+assert_file "$st" "state kept for the next stretch"
+# Review Focus 4: the stale clock survives the stretch
+out="$(LOOP_STALE_LIMIT_SECONDS=0 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "STUCK stale 7" "stale limit fires across stretches"
+assert_no_file "$st" "a final result clears the state"
+rm -f "$j"; W 0 "$st" >/dev/null || true
+out="$(LOOP_CREATED_LIMIT_SECONDS=0 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "STUCK created 7" "created limit fires across stretches"
+printf '{"status":"done","updated_at":"b"}' > "$j"; printf 'junk\n' > "$st"
+assert_eq "$(W 0 "$st")" "DONE" "a corrupt state file is ignored"; assert_no_file "$st" "and cleared"
+# state written for another ledger is not this run's
+printf '{"status":"running","updated_at":"a"}' > "$j"; W 0 "$st" >/dev/null || true
+cp "$j" "$d/other.json"
+out="$(LOOP_STALE_LIMIT_SECONDS=1 "$LOOP/scripts/wait-run.sh" "$d/other.json" x-orch 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "TIMEOUT 8" "state of another ledger starts over"
+assert_exit 1 "$LOOP/scripts/wait-run.sh" "$j" x-orch 5                # three arguments is a usage error
 finish
