@@ -355,14 +355,52 @@ sentinel_value() {           # FILE KEY -> the first "KEY: value" line's value, 
 # The why is quoted into a prompt the orchestrator types: only [A-Za-z0-9 ._/:-], anything else
 # (each byte of it) becomes _.
 not_done() { printf 'NONE %s\n' "$(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9 ._/:-' '_')"; exit 3; }
+# Codex has no deny list, so the design worktree is checked for what the brainstormer must not
+# do. Prints the reason and returns 1 on a violation. A missing baseline is a violation: without
+# it a moved HEAD cannot be seen (unit-start always records one, so only a ledger edited by hand
+# or by the session lacks it). The main checkout's commits and working tree are not examined: a
+# brainstormer's writes there cannot be told apart from the human's.
+bs_git_write() {             # (after unit_ctx) -> 0 clean | 1 + reason on stdout
+  local wt base head
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+  wt="$(design_worktree)" || exit 1
+  base="$(unit_get "$I" '.bs_head // ""')"
+  [ -n "$base" ] || { echo "no baseline commit recorded for this brainstormer (.bs_head), so a moved HEAD cannot be checked"; return 1; }
+  head="$(git -C "$wt" rev-parse HEAD)"
+  if [ "$head" != "$base" ]; then echo "HEAD moved in the design worktree: $base -> $head"; return 1; fi
+  if ! git -C "$wt" diff --cached --quiet; then echo "files are staged in the design worktree"; return 1; fi
+  return 0
+}
+# The main checkout's stash list, one line, as unit-start records it. The human stashing during
+# a brainstorm changes it too, so a difference is only ever a warning.
+bs_stash_state() {           # ROOT -> "v1:" and the stash commit ids
+  printf 'v1:%s' "$(git -C "$1" stash list --format=%H 2>/dev/null | tr '\n' ' ')"
+}
+bs_stash_warn() {            # (after unit_ctx) warns on stderr when the main checkout's stash list changed
+  local base; base="$(unit_get "$I" '.bs_stash // ""')"
+  [ -n "$base" ] || return 0
+  [ "$(bs_stash_state "$(L .root)")" = "$base" ] \
+    || echo "WARNING main-checkout-stash: the stash list of $(L .root) changed since unit-start; the brainstormer may have stashed there (or you did): check git stash list" >&2
+}
 # A refusal never changes the ledger: the orchestrator decides what a bad sentinel means.
 check_bs() {                 # ID -> DONE (0) | FAILED + text (2) | NONE why (3)
-  local root adr want line spec plan adrs a list=() found=() adrs_json
+  local root adr want line spec plan adrs a list=() found=() adrs_json why
   unit_ctx "$1"
   root="$(L .root)"; adr="$(loop_adr_dir "$root")" || exit 1
   adr="${adr#./}"
-  if [ -f "$UDIR/bs.failed" ]; then echo FAILED; cat "$UDIR/bs.failed"; exit 2; fi
+  [ "$HERD_AGENT" != codex ] || bs_stash_warn
+  if [ -f "$UDIR/bs.failed" ]; then
+    echo FAILED; cat "$UDIR/bs.failed"
+    # the reported failure stays first; a git write on top of it is added, not substituted
+    if [ "$HERD_AGENT" = codex ] && ! why="$(bs_git_write)"; then echo "FAILED git-write"; echo "$why"; fi
+    exit 2
+  fi
   if [ ! -f "$UDIR/bs.done" ]; then
+    # still running or gone quiet: a brainstormer that already wrote is flagged now, but only
+    # once a baseline exists (no baseline means no brainstormer was started)
+    if [ "$HERD_AGENT" = codex ] && [ -n "$(unit_get "$I" '.bs_head // ""')" ] && ! why="$(bs_git_write)"; then
+      echo "FAILED git-write"; echo "$why"; exit 2
+    fi
     echo NONE
     "$HERDR_BIN" agent read "$(unit_get "$I" .agent)" --source visible 2>/dev/null || true
     exit 3
@@ -372,19 +410,8 @@ check_bs() {                 # ID -> DONE (0) | FAILED + text (2) | NONE why (3)
     line="$(head -1 "$UDIR/bs.done" | tr '[:upper:]' '[:lower:]')"
     case "$line" in model:*"$want"*) ;; *) echo "FAILED model-mismatch"; exit 2 ;; esac
   fi
-  if [ "$HERD_AGENT" = codex ]; then
-    # codex has no deny list: the design worktree is checked for what the brainstormer must not do
-    local wt base head
-    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-    wt="$(design_worktree)" || exit 1
-    base="$(unit_get "$I" '.bs_head // ""')"
-    head="$(git -C "$wt" rev-parse HEAD)"
-    if [ -n "$base" ] && [ "$head" != "$base" ]; then
-      echo "FAILED git-write"; echo "HEAD moved in the design worktree: $base -> $head"; exit 2
-    fi
-    if ! git -C "$wt" diff --cached --quiet; then
-      echo "FAILED git-write"; echo "files are staged in the design worktree"; exit 2
-    fi
+  if [ "$HERD_AGENT" = codex ] && ! why="$(bs_git_write)"; then
+    echo "FAILED git-write"; echo "$why"; exit 2
   fi
   spec="$(sentinel_value "$UDIR/bs.done" spec)"
   plan="$(sentinel_value "$UDIR/bs.done" plan)"
@@ -479,7 +506,7 @@ record_session() {           # NAME (after unit_ctx)
   [ -z "$sid" ] || write "" '.units[$i].session_id = $s' --argjson i "$I" --arg s "$sid"
 }
 unit_start() {               # ID -> brief path
-  local name wt tip sha ws brief tab_json pane tab
+  local name wt tip sha ws brief tab_json pane tab stash
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR  # they would redirect "git -C" below
   unit_ctx "$1"
   [ -f "$UDIR/issue.md" ] || herd_die "loop: write the issue snapshot first: $UDIR/issue.md"
@@ -490,6 +517,7 @@ unit_start() {               # ID -> brief path
   sha="$(git -C "$wt" rev-parse --verify -q --end-of-options "$tip^{commit}")" \
     || herd_die "loop: stack tip is not a commit: $tip"
   ws="$(L .workspace_id)"
+  stash=""; [ "$HERD_AGENT" != codex ] || stash="$(bs_stash_state "$(L .root)")"   # warning baseline, codex only
   { git -C "$wt" checkout -q -f --detach "$sha" && git -C "$wt" clean -q -f -d; } >&2 \
     || herd_die "loop: design worktree could not be reset to $tip: $wt"
   rm -f "$UDIR/bs.done" "$UDIR/bs.failed"                # stale sentinels from an earlier attempt
@@ -502,8 +530,8 @@ unit_start() {               # ID -> brief path
     herd_die "loop: could not start $name in $pane"
   fi
   write "started $name in $pane" \
-    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .bs_head = $head | .phase = "brainstorming")' \
-    --argjson i "$I" --arg pane "$pane" --arg tab "$tab" --arg base "$tip" --arg head "$sha"
+    '.units[$i] |= (.pane = $pane | .tab = $tab | .session_id = null | .base = $base | .bs_head = $head | .bs_stash = $stash | .phase = "brainstorming")' \
+    --argjson i "$I" --arg pane "$pane" --arg tab "$tab" --arg base "$tip" --arg head "$sha" --arg stash "$stash"
   record_session "$name"
   printf '%s\n' "$brief"
 }

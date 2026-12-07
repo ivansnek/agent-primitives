@@ -128,7 +128,8 @@ a sandbox: run it only on issues from authors you trust.
 - **Push block.** The design worktree gets a push block (a blocked `git push` fails with exit
   128). On a Codex run the human pushes finished branches from the main checkout. The push
   block and `check-bs` cover the design worktree only: a brainstormer's `git push` or other git
-  write issued from the main checkout is not denied and not detected.
+  write issued from the main checkout is not denied (on Claude Code it is), and is not detected
+  apart from the stash-list warning described below.
 - **Deny list.** When `.claude/herd.config.json` sets `disallowedTools`, Codex needs a
   `.codex/rules/*.rules` file committed on the base, with a `forbidden` `prefix_rule` for every
   entry that can be written as a command prefix (`Bash(words)` or `Bash(words:*)`); the launch
@@ -137,9 +138,20 @@ a sandbox: run it only on issues from authors you trust.
   the rules language, and it does not know whether Codex enforces the rule. Entries that are not
   Bash prefixes (other tools, globs) are named but not required.
 - **Brainstormer git rules.** Codex has no per-command denies for the brainstormer, so
-  `check-bs` replaces them: it prints `FAILED git-write` when the design worktree's HEAD moved
-  from the baseline `.units[].bs_head` or files are staged. The main checkout is not checked:
-  there the brief's rule is the only guard, a weaker guarantee than on Claude Code.
+  `check-bs` replaces them. In the design worktree it prints `FAILED git-write` when HEAD moved
+  from the baseline `.units[].bs_head`, when files are staged, or when no baseline is recorded
+  (a missing baseline is a failure, never a skipped comparison). It runs on every `check-bs`
+  that follows a unit-start: after `bs.done`, after `bs.failed` (the `FAILED` line and the
+  reported text stay first, and `FAILED git-write` with its reason is added after them), and
+  while no sentinel exists yet (then `FAILED git-write` replaces `NONE`). The main checkout is not checked for
+  commits or working-tree changes, because a brainstormer's writes there cannot be
+  told from yours. The one thing watched there is the stash list: unit-start records it as
+  `.units[].bs_stash`, and a later difference prints a `WARNING main-checkout-stash` line on
+  stderr and never fails the unit (you stashing or popping during a brainstorm triggers it as
+  well). Not detected: a commit followed by `reset --soft` to the baseline, branch or tag
+  creation or movement, hook or `git config` changes, and a `git push`, `reset`, `checkout --`
+  or other write in the main checkout. Those rest on the brief's rules alone, a weaker
+  guarantee than on Claude Code.
 - **Briefs.** The orchestrator and brainstormer briefs use the fragments in
   `templates/agents/codex/` (see Layout).
 
@@ -340,7 +352,7 @@ re-renders `PROGRESS.md`.
 | `restart ID` | Restarts the brainstormer (`--resume <session>`, else fresh); prints the brief path, or `RESTART-LIMIT` (exit 6) after 2. |
 | `finish-agent ID` | Exits the brainstormer and closes its tab. |
 | `bump ID COUNTER` | Increments a recovery counter; prints it. |
-| `check-bs ID` | The sentinel gate: `DONE` (0; records and archives spec, plan, ADRs) · `FAILED` (2) · `NONE <why>` (3; the why holds only `[A-Za-z0-9 ._/:-]`, anything else becomes `_`, so it can be quoted into a prompt). The plan must cite the spec path. On Codex it first checks the design worktree: `FAILED git-write` (2) when its HEAD moved from `bs_head` or files are staged. |
+| `check-bs ID` | The sentinel gate: `DONE` (0; records and archives spec, plan, ADRs) · `FAILED` (2) · `NONE <why>` (3; the why holds only `[A-Za-z0-9 ._/:-]`, anything else becomes `_`, so it can be quoted into a prompt). The plan must cite the spec path. On Codex it also checks the design worktree, on every outcome (after `bs.done`, after `bs.failed`, and before any sentinel): `FAILED git-write` (2) when its HEAD moved from `bs_head`, files are staged, or `bs_head` is missing. A change to the main checkout's stash list since unit-start is only a `WARNING` on stderr. |
 | `archive ID` | Copies the unit's documents to `artifacts/`. |
 | `outbox-next ID` · `inbox-write ID NN FILE` · `inbox-delivered ID NN` | File protocol. |
 | `adr-next` | Next ADR number across the design worktree and the main checkout. |
