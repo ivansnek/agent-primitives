@@ -48,14 +48,37 @@ assert_contains "$msg" 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbi
 assert_contains "$msg" 'prefix_rule(pattern=["supabase","db"], decision="forbidden")' "prefix entry translated"
 assert_contains "$msg" "no rule suggested for: Edit(secrets/**)" "Review Focus 3: a non-Bash entry is named, not translated"
 assert_contains "$msg" "no rule suggested for: Bash(rm -rf *)" "Review Focus 3: a glob entry is named, not translated"
-assert_contains "$msg" "herd: error: codex: commit a *.rules file under .codex/rules/ before launching with --agent codex" "refusal ends with what to do"
+assert_contains "$msg" "herd: error: codex: commit .codex/rules/*.rules covering the entries above before launching with --agent codex" "refusal ends with what to do"
 # Review Focus 2: present but not committed is not enough
 mkdir -p "$rd/.codex/rules"; printf '# rules\n' > "$rd/.codex/rules/herd.rules"
 assert_exit 1 herd_codex_deny_check "$rd"
 G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules
+# an empty (comment-only) committed rules file refuses
+assert_exit 1 herd_codex_deny_check "$rd"
+# one entry covered, one not: refuses and names only the uncovered one
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)","Bash(supabase db:*)"]}\n' > "$rd/.claude/herd.config.json"
+printf '# rules\nprefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
+G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules2
+assert_exit 1 herd_codex_deny_check "$rd"
+msg="$( (herd_codex_deny_check "$rd" 2>&1) || true )"
+assert_contains "$msg" "  Bash(supabase db:*)" "the uncovered entry is named"
+assert_contains "$msg" 'prefix_rule(pattern=["supabase","db"], decision="forbidden")' "and its rule line shown"
+assert_not_contains "$msg" "  Bash(pnpm db:reset)" "a covered entry is not named"
+# an allow rule, or a commented-out rule, does not cover
+printf 'prefix_rule(pattern=["supabase","db"], decision="allow")\n# prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
+G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules3
+assert_exit 1 herd_codex_deny_check "$rd"
+# all covered: passes, tolerant of spacing, line breaks and a shorter prefix
+printf 'prefix_rule(\n  pattern = [ "pnpm", "db:reset" ],\n  decision = "forbidden",\n)\nprefix_rule(pattern=["supabase"], decision="forbidden")\n' > "$rd/.codex/rules/herd.rules"
+G -C "$rd" add .codex/rules/herd.rules; G -C "$rd" commit -q -m rules4
 assert_exit 0 herd_codex_deny_check "$rd"
 assert_exit 0 herd_codex_deny_check "$rd" dev
-G -C "$rd" branch old HEAD~1
+# the working tree is never read: an uncommitted covering file does not help an older ref
+G -C "$rd" branch old HEAD~4
+assert_exit 1 herd_codex_deny_check "$rd" old
+# only untranslatable entries: any committed rules file passes, none refuses
+printf '{"version":1,"disallowedTools":["Edit(secrets/**)"]}\n' > "$rd/.claude/herd.config.json"
+assert_exit 0 herd_codex_deny_check "$rd"
 assert_exit 1 herd_codex_deny_check "$rd" old
 
 finish

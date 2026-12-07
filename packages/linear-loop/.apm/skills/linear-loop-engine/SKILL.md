@@ -130,8 +130,12 @@ a sandbox: run it only on issues from authors you trust.
   block and `check-bs` cover the design worktree only: a brainstormer's `git push` or other git
   write issued from the main checkout is not denied and not detected.
 - **Deny list.** When `.claude/herd.config.json` sets `disallowedTools`, Codex needs a
-  `.codex/rules/*.rules` file committed on the base; the launch refuses without one. Its content
-  is not compared with `disallowedTools`, so check that it forbids the commands you listed.
+  `.codex/rules/*.rules` file committed on the base, with a `forbidden` `prefix_rule` for every
+  entry that can be written as a command prefix (`Bash(words)` or `Bash(words:*)`); the launch
+  refuses otherwise, naming each uncovered entry and the line to add. The check is a text match
+  on the words inside the rule's `pattern=[...]` (a shorter pattern also covers), not a parse of
+  the rules language, and it does not know whether Codex enforces the rule. Entries that are not
+  Bash prefixes (other tools, globs) are named but not required.
 - **Brainstormer git rules.** Codex has no per-command denies for the brainstormer, so
   `check-bs` replaces them: it prints `FAILED git-write` when the design worktree's HEAD moved
   from the baseline `.units[].bs_head` or files are staged. The main checkout is not checked:

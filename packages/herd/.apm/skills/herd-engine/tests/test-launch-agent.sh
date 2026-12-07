@@ -73,8 +73,11 @@ assert_exit 1 "$HERD/scripts/launch.sh" --dry-run --agent codex "$plan"
 msg="$( (L --dry-run --agent codex "$plan" 2>&1) || true )"
 assert_contains "$msg" 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")' "refusal suggests the rule"
 mkdir -p .codex/rules; printf '# r\n' > .codex/rules/herd.rules
-assert_exit 1 "$HERD/scripts/launch.sh" --dry-run --agent codex "$plan"
 git add .codex/rules/herd.rules; git -c user.email=t@t -c user.name=t commit -q -m rules
+assert_exit 1 "$HERD/scripts/launch.sh" --dry-run --agent codex "$plan"   # committed but empty: no coverage
+printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > .codex/rules/herd.rules
+assert_exit 1 "$HERD/scripts/launch.sh" --dry-run --agent codex "$plan"   # covering but uncommitted
+git add .codex/rules/herd.rules; git -c user.email=t@t -c user.name=t commit -q -m rules2
 assert_exit 0 "$HERD/scripts/launch.sh" --dry-run --agent codex "$plan"
 
 finish

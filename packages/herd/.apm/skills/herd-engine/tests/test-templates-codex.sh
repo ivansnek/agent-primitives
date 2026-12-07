@@ -59,7 +59,7 @@ assert_contains "$sdd" "reason: no subagent tool in this Codex session" "codex s
 assert_not_contains "$sdd" "isolation: worktree" "codex subagent rule names no Claude parameter"
 # through stage.sh, on a real Codex run (needs plan 1)
 use_fake_herdr; export HERD_POLL_SECONDS=0
-r="$(make_repo)"; cd "$r"; mkdir -p .codex/rules; printf '# rules\n' > .codex/rules/herd.rules
+r="$(make_repo)"; cd "$r"; mkdir -p .codex/rules; printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > .codex/rules/herd.rules
 git add .codex && git -c user.email=t@t -c user.name=t commit -q -m rules
 printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"],"planStyle":"line one\\nline `two` & more"}\n' > .claude/herd.config.json
 "$HERD/scripts/launch.sh" --agent codex docs/superpowers/plans/2026-09-04-sample-feature-phase-1-shell.md >/dev/null 2>&1 || true

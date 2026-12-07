@@ -369,35 +369,77 @@ herd_brief_deny_text() {                                             # ROOT -> l
   while IFS= read -r e; do printf '   - `%s`\n' "$e"; done <<<"$entries"
 }
 
-# Refuse to launch codex when the repo denies tools but no committed *.rules file backs them.
+# Refuse to launch codex when the repo denies tools and the *.rules files committed on REF do
+# not cover them. Each entry that can be turned into a command prefix (Bash(words) or
+# Bash(words:*)) needs a forbidden prefix_rule for those words, or for a shorter prefix of them.
+# The rules are read from REF with git show, never from the working tree. Entries that cannot
+# be turned into a prefix (other tools, globs) are named but not required; when none can be,
+# any committed *.rules file passes, as before.
+# [verify] Codex's rules syntax is not verified here. The match is a text check on the words
+# inside a prefix_rule(...) pattern=[...] list, tolerant of quotes, spacing, line breaks and
+# comments. It does not parse the language and does not know whether Codex enforces the rule.
+herd_codex_rules_text() {                                            # ROOT REF -> rules files' text
+  local root="$1" ref="$2" f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    git -C "$root" show "$ref:$f" 2>/dev/null | grep -v '^[[:space:]]*#' || true
+  done < <(git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep '\.rules$' || true)
+}
+
+# 0 when the rules text has a forbidden prefix_rule whose pattern is WORDS or a prefix of it.
+herd_codex_rule_covers() {                                           # TEXT COMMA_WORDS
+  local text="$1" want="$2" blk pat
+  text="$(printf '%s' "$text" | tr '\n' ' ')"
+  local re_rule='prefix_rule\(([^)]*)\)' re_pat='pattern[[:space:]]*=[[:space:]]*\[([^]]*)\]'
+  while [[ "$text" =~ $re_rule ]]; do
+    blk="${BASH_REMATCH[1]}"
+    text="${text#*"${BASH_REMATCH[0]}"}"
+    [[ "$blk" =~ forbidden ]] || continue
+    [[ "$blk" =~ $re_pat ]] || continue
+    pat="$(printf '%s' "${BASH_REMATCH[1]}" | tr -d "\"' \t")"
+    [ -n "$pat" ] || continue
+    case "$want," in "$pat",*) return 0 ;; esac
+  done
+  return 1
+}
+
 herd_codex_deny_check() {                                            # ROOT [REF]
   local root="$1" ref="${2:-HEAD}" entries e inner
   entries="$(herd_codex_deny_list "$root")"
   [ -n "$entries" ] || return 0
-  git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep -q '\.rules$' && return 0
   local re='^Bash\(([A-Za-z0-9_./:@=+-]+( [A-Za-z0-9_./:@=+-]+)*)\)$'
-  local rules=() skipped=() w words
-  herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line:"
+  local rules=() skipped=() uncovered=() w words probe pat text; text="$(herd_codex_rules_text "$root" "$ref")"
+  local translatable=0
   while IFS= read -r e; do
-    herd_log "  $e"
-    local probe="$e"
+    probe="$e"
     case "$probe" in 'Bash('*':*)') probe="${probe%:\*)})" ;; esac   # drop a trailing :* first
     if [[ "$probe" =~ $re ]]; then
       inner="${BASH_REMATCH[1]}"
       read -ra words <<<"$inner"
-      local pat=""
-      for w in "${words[@]}"; do pat+="${pat:+,}\"$w\""; done
-      rules+=("prefix_rule(pattern=[$pat], decision=\"forbidden\")")
+      pat=""; local want=""
+      for w in "${words[@]}"; do pat+="${pat:+,}\"$w\""; want+="${want:+,}$w"; done
+      translatable=$((translatable + 1))
+      if ! herd_codex_rule_covers "$text" "$want"; then
+        uncovered+=("$e"); rules+=("prefix_rule(pattern=[$pat], decision=\"forbidden\")")
+      fi
     else
       skipped+=("$e")
     fi
   done <<<"$entries"
+  if [ "$translatable" -eq 0 ]; then
+    [ -n "$text" ] && return 0
+    git -C "$root" ls-tree -r --name-only "$ref" -- .codex/rules/ 2>/dev/null | grep -q '\.rules$' && return 0
+  elif [ "${#uncovered[@]}" -eq 0 ]; then
+    return 0
+  fi
+  herd_log "codex: this repo's disallowedTools cannot be passed to Codex on the command line, and the .codex/rules/*.rules files committed on $ref do not cover:"
+  for e in ${uncovered[@]+"${uncovered[@]}"}; do herd_log "  $e"; done
   if [ "${#rules[@]}" -gt 0 ]; then
-    herd_log "suggested .codex/rules/herd.rules, to commit on $ref:"
+    herd_log "add to .codex/rules/herd.rules and commit on $ref:"
     for e in "${rules[@]}"; do herd_log "  $e"; done
   fi
   for e in ${skipped[@]+"${skipped[@]}"}; do herd_log "no rule suggested for: $e"; done
-  herd_die "codex: commit a *.rules file under .codex/rules/ before launching with --agent codex"
+  herd_die "codex: commit .codex/rules/*.rules covering the entries above before launching with --agent codex"
 }
 
 # The output style appended to PLAN workers' system prompt, from the repo profile. Empty when

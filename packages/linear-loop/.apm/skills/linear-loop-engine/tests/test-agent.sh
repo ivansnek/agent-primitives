@@ -49,8 +49,14 @@ out="$( (msg --agent codex ENG-1) || true )"
 assert_contains "$out" "pnpm db:reset" "refusal lists the entries"
 assert_no_file "$run" "deny refusal leaves no run dir"; assert_no_file "$wt" "nor a design worktree"
 assert_exit 0 "$LA" --dry-run ENG-1                                   # claude is not affected
-mkdir -p "$r/.codex/rules"; printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$r/.codex/rules/herd.rules"
+mkdir -p "$r/.codex/rules"; printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\nprefix_rule(pattern=["supabase","db"], decision="forbidden")\n' > "$r/.codex/rules/herd.rules"
 assert_exit 1 "$LA" --dry-run --agent codex ENG-1                    # an uncommitted rules file never reaches a worktree
+printf '# nothing\n' > "$r/.codex/rules/e.rules"; git -C "$r" add .codex/rules/e.rules; git -C "$r" -c user.name=t -c user.email=t@t commit -qm empty
+assert_exit 1 "$LA" --dry-run --agent codex ENG-1                    # committed but empty: refuses
+printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$r/.codex/rules/e.rules"; git -C "$r" add .codex/rules/e.rules; git -C "$r" -c user.name=t -c user.email=t@t commit -qm partial
+out="$( ("$LA" --dry-run --agent codex ENG-1 2>&1) || true )"
+assert_contains "$out" "  Bash(supabase db:*)" "partial coverage names the uncovered entry"
+assert_not_contains "$out" "  Bash(pnpm db:reset)" "and not the covered one"
 git -C "$r" add .codex/rules/herd.rules; git -C "$r" -c user.name=t -c user.email=t@t commit -qm rules
 assert_contains "$("$LA" --dry-run --agent codex ENG-1 2>&1)" "DRY-RUN: block git push in $wt" "dry-run names the push block"
 "$LA" --agent codex ENG-1 >"$r/report" 2>&1
@@ -177,7 +183,7 @@ out="$(HERD_AGENT=codex "$HERD/scripts/render.sh" "$tmp/brainstorm-brief.tmpl.md
 assert_eq "$([ "$rc" -ne 0 ] && echo fails)" fails "codex render without fragments fails"
 assert_contains "$out" "model-check" "and names the missing fragment"
 # ---- codex renderings -------------------------------------------------------------
-new; mkdir -p "$r/.codex/rules"; : > "$r/.codex/rules/x.rules"; git -C "$r" add .codex; git -C "$r" -c user.name=t -c user.email=t@t commit -qm rules
+new; mkdir -p "$r/.codex/rules"; printf 'prefix_rule(pattern=["pnpm","db:reset"], decision="forbidden")\n' > "$r/.codex/rules/x.rules"; git -C "$r" add .codex; git -C "$r" -c user.name=t -c user.email=t@t commit -qm rules
 printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"]}\n' > "$r/.claude/herd.config.json"
 "$LA" --agent codex ENG-1 >/dev/null; orch="$(cat "$run/orchestrator.md")"
 cx; brief="$(cat "$(L unit-start ENG-12)")"
