@@ -143,6 +143,8 @@ out="$(L check-bs ENG-12)" && rc=0 || rc=$?
 assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a moved HEAD fails the unit"
 L restart ENG-12 >/dev/null; sentinel
 out="$(L check-bs ENG-12)" && rc=0 || rc=$?;  assert_eq "$rc" 2 "restart does not launder a moved HEAD"
+L finish-agent ENG-12 >/dev/null 2>&1; L unit-start ENG-12 >/dev/null; sentinel
+assert_exit 0 "$LOOP/scripts/loop.sh" "$run" check-bs ENG-12                       # a fresh brainstorm clears the violation
 cx; L unit-start ENG-12 >/dev/null; L unit-set ENG-12 .bs_head null; sentinel
 out="$(L check-bs ENG-12)" && rc=0 || rc=$?
 assert_eq "$(head -1 <<<"$out") $rc" "FAILED git-write 2" "a missing baseline fails the check, it is not skipped"
@@ -195,7 +197,7 @@ assert_contains "$(grep 'agent start eng-12-orch' "$FAKE_HERDR_LOG")" "--kind cl
 # ---- templates: markers -----------------------------------------------------------
 T="$LOOP/templates"
 assert_eq "$(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u | tr '\n' ' ')" \
-  "advisor-dispatch bs-failed-check builder-check deny-list herd-resume-hint human-reply map-apply-resume map-only-resume model-check model-line model-screen output-style recovery-table waiting wake-check " "the documented block names"
+  "advisor-dispatch bs-failed-check builder-check deny-list herd-resume-hint human-reply map-apply-resume map-only-resume model-check model-line model-screen output-style recovery-cap-row recovery-table waiting wake-check " "the documented block names"
 for f in orchestrator brainstorm-brief; do
   assert_eq "$(grep -cE '^<!-- agent:' "$T/$f.tmpl.md")" "$(grep -cE '^<!-- /agent:' "$T/$f.tmpl.md")" "$f: markers are paired"
 done
@@ -222,6 +224,10 @@ for n in $(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' |
 assert_not_contains "$orch" "LOOP-WAKE-OK" "no wake check on codex"
 assert_contains "$orch" "run \`check-bs ID\` first, then pause \`recovery-cap\` with all of its output" "codex: a bs.failed pause carries check-bs's output"
 assert_contains "$orch" "When it prints \`FAILED" "codex: a quiet brainstormer is checked for a git write before the recovery table"
+assert_eq "$(grep -c '^| `recovery-cap` |' <<<"$orch")" 1 "codex: one recovery-cap row"
+row="$(grep '^| `recovery-cap` |' <<<"$orch")"
+assert_contains "$row" "\`FAILED git-write\` → never \`restart\`" "codex: a git write is not retried with restart"
+assert_contains "$row" "\`finish-agent ID\`, \`unit-start ID\`" "codex: it is retried as a fresh brainstorm"
 assert_not_contains "$orch" "/linear-loop --resume" "codex orchestrator types no Claude slash command to resume"
 assert_not_contains "$orch" "/execute-plans --resume" "codex orchestrator names no herd slash command"
 assert_not_contains "$brief" "/linear-loop --resume" "codex brainstormer brief names no slash command"

@@ -1,5 +1,5 @@
 name: linear-loop
-version: "0.2.0"
+version: "0.2.1"
 license: MIT
 description: Linear issues and epics to reviewed feature branches — dependency map, advisor-answered brainstorm, spec, plan, herd execution, human pause over Remote Control.
 targets:

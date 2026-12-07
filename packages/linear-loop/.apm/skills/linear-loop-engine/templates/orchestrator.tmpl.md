@@ -459,7 +459,9 @@ option in every pause that names a unit → f.
 | `breakdown` | the worker proposed slices | Breakdown 3 or 4 |
 | `exec-failed` | `exec`/`exec-resume` failed, or herd failed | continue → `herd-status ID`: `failed <stage>` → `exec-resume ID` (herd resumes at that stage), then Watch; otherwise e from its start |
 | `stuck` | `ORCH-GONE` twice, `STUCK`, or a broken watcher | resume herd → `exec-resume ID`, then Watch (herd refuses a live orchestrator unless the run is `failed`: while `<uslug>-orch` is live, the question tells the human to exit it first with `herdr agent prompt <uslug>-orch /exit`) · wait → Watch again (its clocks restart: say so in the question) |
+<!-- agent:recovery-cap-row -->
 | `recovery-cap` | a recovery cap, `RESTART-LIMIT`, `bs.failed`, a bad sentinel, a helper error | retry by phase: `executing` → e from its start. `planning` and `check-bs ID` prints `DONE` → d's `DONE` branch (an `issue` unit goes on to e; a brainstormer that finished is never restarted). Otherwise the brainstormer: `unit-set ID .recovery '{}'`, `unit-set ID .restarts 0`; when `U/bs.failed` exists or `check-bs` printed `FAILED`, always `restart ID` (it removes both sentinels; `outbox-next` would print `FAILED` forever) and give it the human's instruction; else AGENT live → give it the instruction, not live → `restart ID` and give it the instruction. To give it: write the instruction to a new file, then `prompt-wait AGENT "Read <file>: the human's instruction. Then continue the brief at B." T` (background), then b. `unit-start ID` only for a fresh brainstorm the human asked for, on a unit with no `.branch` |
+<!-- /agent:recovery-cap-row -->
 | `skip-dependents` | a skipped unit has dependents | f.3 |
 
 ## Recovery table

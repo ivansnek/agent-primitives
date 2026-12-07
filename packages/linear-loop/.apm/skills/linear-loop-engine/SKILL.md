@@ -148,7 +148,9 @@ a sandbox: run it only on issues from authors you trust.
   reported text stay first, and `FAILED git-write` with its reason is added after them), and
   while no sentinel exists yet (then `FAILED git-write` replaces `NONE`). The Codex orchestrator
   runs `check-bs ID` itself when `outbox-next` prints `FAILED` or `NONE`, and puts its whole
-  output in the `recovery-cap` pause, so a git write is reported there. The main checkout is not checked for
+  output in the `recovery-cap` pause, so a git write is reported there. `restart` leaves the design
+  worktree as it is, so a retry after a git write is a fresh brainstorm (`finish-agent`, then
+  `unit-start`). The main checkout is not checked for
   commits or working-tree changes, because a brainstormer's writes there cannot be
   told from yours. The one thing watched there is the stash list: unit-start records it as
   `.units[].bs_stash`, and a later difference prints a `WARNING main-checkout-stash` line on
@@ -309,6 +311,7 @@ it as a `recovery-cap` pause.
 | `units/<uslug>/outbox/NN.md` | Brainstormer messages. First line `kind: question \| approaches \| playback \| breakdown \| spec-ready`. |
 | `units/<uslug>/inbox/NN.md` | The answer with the same number. |
 | `units/<uslug>/inbox/NN.delivered` | Marker: the answer was typed to the brainstormer. |
+| `units/<uslug>/attempts/NN/` | `outbox/` and `inbox/` of an earlier brainstorm, moved here by `unit-start`. |
 | `units/<uslug>/review-N.md` | Spec review replies. |
 | `units/<uslug>/watch.state` | Codex only: the wait clocks of a herd run watched in stretches; removed by every result but `TIMEOUT`. |
 | `units/<uslug>/bs.done` | Sentinel: `model:`, `spec:`, `plan:` (or `none`), `adrs:` (or `none`). |
@@ -353,7 +356,7 @@ re-renders `PROGRESS.md`.
 | `note TEXT` · `ruling TEXT` | Log line · bullet in `rulings.md`. `--file PATH` in place of TEXT takes the file's text (trailing newlines dropped): the orchestrator passes text it did not write this way, never on a command line. |
 | `linear-has ID KEY` · `linear-mark ID KEY` | Linear write record. KEY: `started`, `review`, `comment:<tag>`. `linear-has` exits 0 recorded, 1 not recorded or error. |
 | `fail REASON` · `done` | Run status `failed` / `done`, with a notification. `fail --file PATH` takes the reason from a file. |
-| `unit-start ID` | Needs `issue.md`. Resets the design worktree, renders the brief, starts the brainstormer; prints the brief path. |
+| `unit-start ID` | Needs `issue.md`. Resets the design worktree and the unit's `revisions`, `restarts` and `recovery`, moves an earlier attempt's messages to `attempts/NN/`, renders the brief, starts the brainstormer; prints the brief path. |
 | `restart ID` | Restarts the brainstormer (`--resume <session>`, else fresh); prints the brief path, or `RESTART-LIMIT` (exit 6) after 2. |
 | `finish-agent ID` | Exits the brainstormer and closes its tab. |
 | `bump ID COUNTER` | Increments a recovery counter; prints it. |
