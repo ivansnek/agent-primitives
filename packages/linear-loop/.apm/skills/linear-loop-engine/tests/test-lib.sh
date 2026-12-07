@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$(dirname "${BASH_SOURCE[0]}")/assert.sh"
 source "$LOOP/scripts/lib.sh"
-assert_eq "$(loop_engine_version)" "linear-loop@0.1.0" "engine version"
+assert_eq "$(loop_engine_version)" "linear-loop@0.2.0" "engine version"
 assert_file "$HERD_ENGINE_DIR/scripts/lib.sh" "herd engine resolved"
 assert_exit 0 loop_require_herd
 assert_exit 1 env HERD_ENGINE_DIR=/nonexistent bash -c "source '$LOOP/scripts/lib.sh'"

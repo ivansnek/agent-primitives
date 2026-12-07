@@ -9,7 +9,7 @@ disable-model-invocation: true
 Takes Linear issues and epics, one unit of work at a time and in dependency order, from ticket
 to a reviewed local `feat/<unit>` branch in herdr-managed agent sessions (Claude Code by
 default, Codex with `--agent codex`). It builds on
-the `herd-engine` skill (herd 0.7.0 or newer): it sources herd's `lib.sh` and executes every
+the `herd-engine` skill (herd 0.8.0 or newer): it sources herd's `lib.sh` and executes every
 plan through herd's `launch.sh`.
 
 ## Launching
