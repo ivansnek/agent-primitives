@@ -73,6 +73,7 @@ render_orchestrator() {      # (RUN_JSON written) -> the brief, from the current
   bs_model="$(herd_ledger_get "$RUN_JSON" .models.brainstorm)"
   advisor_model="$(herd_ledger_get "$RUN_JSON" .models.advisor)"
   given="$(herd_ledger_get "$RUN_JSON" '.given | join(" ")')"
+  bs_model="$(herd_model_label "$bs_model")"; advisor_model="$(herd_model_label "$advisor_model")"
   family="$(herd_model_family "$bs_model")"
   writes="$(loop_config_get "$ROOT" .linearWrites status)"
   started="$(loop_config_get "$ROOT" .statusStarted none)"
@@ -83,7 +84,8 @@ render_orchestrator() {      # (RUN_JSON written) -> the brief, from the current
     BRAINSTORM_MODEL="$bs_model" BRAINSTORM_FAMILY="$family" ADVISOR_MODEL="$advisor_model" ADR_DIR="$ADR_DIR" \
     LINEAR_WRITES="$writes" STATUS_STARTED="$started" STATUS_REVIEW="$review" MAX_REVISIONS="$revisions" \
     GIVEN_IDS="$given" ADVISOR_ANSWER_TMPL="$LOOP_TEMPLATES_DIR/advisor-answer.tmpl.md" \
-    ADVISOR_REVIEW_TMPL="$LOOP_TEMPLATES_DIR/advisor-review.tmpl.md"
+    ADVISOR_REVIEW_TMPL="$LOOP_TEMPLATES_DIR/advisor-review.tmpl.md" \
+    CODEX_WAIT_MS="$HERD_CODEX_WAIT_MS" CODEX_WAIT_S="$((HERD_CODEX_WAIT_MS / 1000))"
 }
 write_brief() {              # renders beside the target first: a failed render keeps the old brief
   local tmp

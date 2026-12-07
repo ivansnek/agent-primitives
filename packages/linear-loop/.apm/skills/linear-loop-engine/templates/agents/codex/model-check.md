@@ -1,0 +1,1 @@
+- Model: `{{MODEL}}`. Record the model you are running on in the sentinel if you can tell which it is. There is no model check to fail.

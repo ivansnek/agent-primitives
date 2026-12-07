@@ -172,4 +172,39 @@ tmp="$(mktemp -d)"; cp -R "$T/." "$tmp/"; rm -rf "$tmp/agents"
 out="$(HERD_AGENT=codex "$HERD/scripts/render.sh" "$tmp/brainstorm-brief.tmpl.md" X=y 2>&1)" && rc=0 || rc=$?
 assert_eq "$([ "$rc" -ne 0 ] && echo fails)" fails "codex render without fragments fails"
 assert_contains "$out" "model-check" "and names the missing fragment"
+# ---- codex renderings -------------------------------------------------------------
+new; mkdir -p "$r/.codex/rules"; : > "$r/.codex/rules/x.rules"; git -C "$r" add .codex; git -C "$r" -c user.name=t -c user.email=t@t commit -qm rules
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"]}\n' > "$r/.claude/herd.config.json"
+"$LA" --agent codex ENG-1 >/dev/null; orch="$(cat "$run/orchestrator.md")"
+cx; brief="$(cat "$(L unit-start ENG-12)")"
+for f in "$T"/agents/codex/*.md "$T"/advisor-*.tmpl.md; do all="${all:-}$(cat "$f")"; done
+for s in 'Skill tool' 'Agent tool' 'caveman:caveman' 'Claude banner' 'system prompt' 'Remote Control' 'run_in_background' '--remote-control'; do
+  assert_not_contains "$orch" "$s" "codex orchestrator: no '$s'"
+  assert_not_contains "$brief" "$s" "codex brief: no '$s'"
+  assert_not_contains "$all" "$s" "codex fragments and advisor prompts: no '$s'"
+done
+assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -c '{{' || true)" 0 "codex brief: no placeholder"
+assert_eq "$(printf '%s\n' "$orch" "$brief" | grep -cE '^<!-- /?agent:' || true)" 0 "no raw marker in a rendered file"
+for n in $(grep -ohE '^<!-- agent:[a-z-]+' "$T"/*.tmpl.md | sed 's/.*agent://' | sort -u); do assert_file "$T/agents/codex/$n.md" "fragment $n"; done
+assert_not_contains "$orch" "LOOP-WAKE-OK" "no wake check on codex"
+assert_contains "$orch" "wait-run.sh <herd ledger> <orch name> 300 " "the watcher is called in stretches"
+assert_contains "$orch" '`TIMEOUT`' "the orchestrator knows the timeout result"
+assert_contains "$orch" 'never repeat `prompt-wait`' "a timed-out prompt is not typed twice"
+assert_contains "$orch" "300000" "the stretch length is rendered"
+assert_contains "$orch" "provisional" "the codex recovery table is marked provisional"
+assert_contains "$orch" "in this session's terminal" "human replies arrive in the terminal"
+assert_contains "$orch" "codex default" "unpinned models are labelled"
+assert_not_contains "$brief" "model-mismatch" "no mismatch stop for a codex brainstormer"
+assert_contains "$brief" "superpowers:brainstorming" "the skill is still named"
+# the deny list reaches the brief only when the repo has one
+assert_not_contains "$brief" "pnpm db:reset" "no list without a config"
+printf '{"version":1,"disallowedTools":["Bash(pnpm db:reset)"]}\n' > "$r/.claude/herd.config.json"
+L finish-agent ENG-12 >/dev/null 2>&1 || true; use_fake_herdr
+assert_contains "$(cat "$(L unit-start ENG-12)")" "pnpm db:reset" "codex brief lists the repo's forbidden commands"
+# Review Focus 5: a fragment key nobody passes stops the launch
+new; tl="$(mktemp -d)"; cp -R "$LOOP/." "$tl/"; printf '{{NOT_A_KEY}}\n' >> "$tl/templates/agents/codex/waiting.md"
+out="$( ("$tl/scripts/launch.sh" --agent codex ENG-1 2>&1) || true )"; rc=0; "$tl/scripts/launch.sh" --agent codex ENG-1 >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" 1 "an unpassed fragment key stops the launch"
+assert_contains "$out" "could not render" "and says so"
+assert_eq "$(grep -c 'agent start' "$FAKE_HERDR_LOG" || true)" 0 "no agent was started"
 finish

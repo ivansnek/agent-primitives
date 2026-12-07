@@ -435,8 +435,11 @@ design_worktree() {          # -> canonical path, or dies
   printf '%s\n' "$real"
 }
 render_brief() {             # (after unit_ctx) -> brief path
-  local root wt adr next kind kind_rules prior="" rulings=none other s out="$UDIR/brief.md"
+  local root wt adr next kind kind_rules prior="" rulings=none other s out="$UDIR/brief.md" model deny="" e
   root="$(L .root)"; wt="$(L .design_worktree)"
+  model="$(herd_model_label "$(L .models.brainstorm)")"
+  while IFS= read -r e; do [ -z "$e" ] || deny="$deny${deny:+$'\n'}- \`$e\`"; done < <(herd_codex_deny_list "$root")
+  [ -n "$deny" ] || deny="- none configured"
   adr="$(loop_adr_dir "$root")" || exit 1
   next="$(adr_next)" || exit 1
   kind="$(unit_get "$I" .kind)"
@@ -454,7 +457,7 @@ render_brief() {             # (after unit_ctx) -> brief path
   # Paths, never file contents: no ticket text goes into the brief, and render.sh would refuse
   # a {{KEY}} found inside any value.
   "$HERD_SCRIPTS_DIR/render.sh" "$LOOP_TEMPLATES_DIR/brainstorm-brief.tmpl.md" \
-    SLUG="$SLUG" UNIT_ID="$UNIT" KIND="$kind" MODEL="$(L .models.brainstorm)" ROOT="$root" \
+    SLUG="$SLUG" UNIT_ID="$UNIT" KIND="$kind" MODEL="$model" DENY_LIST="$deny" ROOT="$root" \
     DESIGN_WORKTREE="$wt" ISSUE_FILE="$UDIR/issue.md" OUTBOX="$UDIR/outbox" INBOX="$UDIR/inbox" \
     SPEC_DIR="$root/docs/superpowers/specs" PLAN_DIR="$root/docs/superpowers/plans" \
     ADR_DIR_MAIN="$root/$adr" ADR_DIR_TIP="$wt/$adr" ADR_NEXT="$next" \
