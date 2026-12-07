@@ -35,4 +35,9 @@ assert_contains "$readme" "docs/codex-verification.md" "README links the verific
 assert_contains "$readme" "0.8.0 or newer" "README names the herd version linear-loop needs"
 assert_contains "$readme" "codex default" "README says what an unpinned Codex model is"
 assert_contains "$readme" "from the main checkout" "README says where to push a Codex run's branch"
+verify="$(cat "$REPO_ROOT/docs/codex-verification.md" 2>/dev/null || true)"
+assert_contains "$verify" "Codex CLI version" "checklist records what it was run against"
+assert_eq "$(grep -c '^- \[ \] ' <<<"$verify")" "7" "checklist has the spec's seven items, all unticked"
+assert_contains "$verify" "The Codex path is unverified" "checklist names the README sentence to change"
+assert_contains "$verify" "--dangerously-bypass-approvals-and-sandbox" "checklist names the flags to confirm"
 finish
