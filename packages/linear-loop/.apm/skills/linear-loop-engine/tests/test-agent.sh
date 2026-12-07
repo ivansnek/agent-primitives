@@ -82,5 +82,27 @@ printf '{"status":"running","updated_at":"a"}' > "$j"; W 0 "$st" >/dev/null || t
 cp "$j" "$d/other.json"
 out="$(LOOP_STALE_LIMIT_SECONDS=1 "$LOOP/scripts/wait-run.sh" "$d/other.json" x-orch 0 "$st")" && rc=0 || rc=$?
 assert_eq "$out $rc" "TIMEOUT 8" "state of another ledger starts over"
+# persisted clocks: old timestamps in the state file, limit larger than a fresh clock could reach
+dd="$(cd "$d" && pwd)"; old=$(( $(date +%s) - 100 ))
+mkstate() { jq -nc --arg l "$1" --argjson c "$2" --arg u "$3" --argjson s "$4" \
+  '{ledger:$l, created_since:$c, updated:$u, updated_since:$s}' > "$st"; }
+printf '{"status":"running","updated_at":"a"}' > "$j"
+rm -f "$st"; out="$(LOOP_STALE_LIMIT_SECONDS=50 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "TIMEOUT 8" "fresh start does not hit a 50s stale limit"
+mkstate "$dd/run.json" null a "$old"
+out="$(LOOP_STALE_LIMIT_SECONDS=50 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "STUCK stale 7" "a loaded stale clock fires at limit 50"
+mkstate "$dd/other-run.json" null a "$old"
+out="$(LOOP_STALE_LIMIT_SECONDS=50 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "TIMEOUT 8" "old clocks of another ledger are not loaded"
+rm -f "$j" "$st"; out="$(LOOP_CREATED_LIMIT_SECONDS=50 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "TIMEOUT 8" "fresh start does not hit a 50s created limit"
+mkstate "$dd/run.json" "$old" "" null
+out="$(LOOP_CREATED_LIMIT_SECONDS=50 W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "STUCK created 7" "a loaded created clock fires at limit 50"
+printf '{"status":"running","updated_at":"a"}' > "$j"; printf 'junk\n' > "$st"
+out="$(W 0 "$st")" && rc=0 || rc=$?
+assert_eq "$out $rc" "TIMEOUT 8" "corrupt state on a running ledger starts over"
+jq -e . "$st" >/dev/null && ok=valid || ok=invalid; assert_eq "$ok" "valid" "and is rewritten as JSON"
 assert_exit 1 "$LOOP/scripts/wait-run.sh" "$j" x-orch 5                # three arguments is a usage error
 finish
